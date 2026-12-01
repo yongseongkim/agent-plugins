@@ -11,7 +11,8 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "plugins/video-analysis/skills/v
 sys.path.insert(0, str(SCRIPTS))
 
 from inspect_frames import extract
-from video_evidence import build_timeline, write_json
+from transcribe import prepare_transcript, sanitize_json_numbers
+from video_evidence import build_timeline, compact_ocr_events, write_json
 
 
 class GeneralVideoAnalysisTests(unittest.TestCase):
@@ -169,3 +170,58 @@ class GeneralVideoAnalysisTests(unittest.TestCase):
             frames = json.loads(manifest.read_text())["frames"]
             self.assertEqual([f["timeSeconds"] for f in frames], [0, 6.1, 6.1])
             self.assertEqual(frames[1]["image"], frames[2]["image"])
+
+    def test_transcribe_sanitizes_non_finite_floats_before_strict_json_write(self):
+        raw = {
+            "language": "ko",
+            "segments": [
+                {
+                    "start": 0.0,
+                    "end": 2.5,
+                    "text": "안녕하세요",
+                    "avg_logprob": float("nan"),
+                    "compression_ratio": float("inf"),
+                    "no_speech_prob": float("-inf"),
+                    "words": [{"word": "안녕하세요", "probability": float("nan"), "start": 0.0, "end": 1.0}],
+                }
+            ],
+        }
+        prepared = prepare_transcript(raw, "mlx-community/whisper-large-v3-mlx", engine_version="0.4.3")
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "asr.json"
+            write_json(target, prepared)
+            loaded = json.loads(target.read_text(encoding="utf-8"))
+        seg = loaded["segments"][0]
+        self.assertIsNone(seg["avg_logprob"])
+        self.assertIsNone(seg["compression_ratio"])
+        self.assertIsNone(seg["no_speech_prob"])
+        self.assertIsNone(seg["words"][0]["probability"])
+        self.assertEqual(seg["start"], 0.0)
+        self.assertEqual(loaded["engine"], "mlx-whisper")
+        self.assertEqual(loaded["engine_version"], "0.4.3")
+        self.assertEqual(sanitize_json_numbers({"ok": True, "count": 2, "bad": float("nan")}),
+                         {"ok": True, "count": 2, "bad": None})
+
+    def test_compact_ocr_events_folds_consecutive_duplicates_without_mutating_inputs(self):
+        events = [
+            {"source": "whisper", "startSeconds": 0.0, "endSeconds": 1.5, "text": "안녕하세요"},
+            {"source": "ocr", "startSeconds": 0.0, "endSeconds": 0.0, "text": "워터마크", "confidence": 0.5},
+            {"source": "ocr", "startSeconds": 1.0, "endSeconds": 1.0, "text": "워터마크", "confidence": 0.8},
+            {"source": "ocr", "startSeconds": 2.0, "endSeconds": 2.0, "text": "워터마크", "confidence": 0.6},
+            {"source": "ocr", "startSeconds": 2.0, "endSeconds": 2.0, "text": "간판 A"},
+            {"source": "ocr", "startSeconds": 3.0, "endSeconds": 3.0, "text": "간판 A"},
+            {"source": "ocr", "startSeconds": 10.0, "endSeconds": 10.0, "text": "워터마크", "confidence": 0.7},
+        ]
+        original_end = events[1]["endSeconds"]
+        compacted = compact_ocr_events(events)
+        self.assertEqual(events[1]["endSeconds"], original_end)
+        self.assertEqual(
+            [(e["source"], e["startSeconds"], e["endSeconds"], e["text"]) for e in compacted],
+            [
+                ("whisper", 0.0, 1.5, "안녕하세요"),
+                ("ocr", 0.0, 2.0, "워터마크"),
+                ("ocr", 2.0, 3.0, "간판 A"),
+                ("ocr", 10.0, 10.0, "워터마크"),
+            ],
+        )
+        self.assertEqual(compacted[1]["confidence"], 0.8)
