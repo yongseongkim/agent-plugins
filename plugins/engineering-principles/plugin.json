@@ -3,5 +3,5 @@
   "name": "engineering-principles",
   "version": "1.0.0",
   "author": { "name": "yongseongkim" },
-  "description": "데이터 모델링, 변경 순서와 단순화, 실행·수치 검증, 하네스 구조화에 필요한 엔지니어링 원칙을 작업 단계별 스킬로 제공합니다."
+  "description": "데이터 모델링과 컴포넌트 경계 설계, 경계 기반 TDD, 변경 순서와 단순화, 실행·수치 검증, 하네스 구조화에 필요한 엔지니어링 원칙을 작업 단계별 스킬로 제공합니다."
 }
