@@ -2,10 +2,11 @@
   "name": "yongseong-plugins",
   "owner": { "name": "yongseongkim" },
   "metadata": {
-    "description": "한국어 개발 문서 교정과 영상 분석에 필요한 개인 플러그인을 모았습니다."
+    "description": "한국어 개발 문서 교정, 영상 분석, 엔지니어링 원칙을 담은 개인 플러그인을 모았습니다."
   },
   "plugins": [
     { "name": "korean-dev-prose", "source": "./plugins/korean-dev-prose" },
-    { "name": "video-analysis", "source": "./plugins/video-analysis" }
+    { "name": "video-analysis", "source": "./plugins/video-analysis" },
+    { "name": "engineering-principles", "source": "./plugins/engineering-principles" }
   ]
 }
