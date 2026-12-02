@@ -10,7 +10,7 @@
 
 사용할 도구의 명령을 실행합니다.
 아래 예시는 주석 교정 플러그인을 설치합니다.
-영상 분석을 쓰려면 설치 명령에서 `korean-dev-prose`를 `video-analysis`로 바꿉니다.
+다른 플러그인을 쓰려면 설치 명령에서 `korean-dev-prose`를 `video-analysis`나 `engineering-principles`로 바꿉니다.
 
 ### Codex
 
