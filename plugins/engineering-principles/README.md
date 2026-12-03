@@ -1,23 +1,25 @@
 # 엔지니어링 원칙
 
-데이터 모델링과 컴포넌트 경계 설계, 경계 기반 TDD, 변경 순서, 실행·수치 검증, 하네스 구조화 기준을 작업 단계별 스킬 5개로 묶은 플러그인입니다.
+데이터 모델링과 컴포넌트 경계 설계, 경계 기반 TDD, 근본 원인 디버깅, 변경 순서, 실행·수치 검증, 하네스 구조화 기준을 작업 단계별 스킬 6개로 묶은 플러그인입니다.
 설계할 때나 TDD로 비즈니스 로직을 구현할 때처럼 필요한 시점의 스킬만 골라 적용할 수 있습니다.
 
 ```text
-design-structure (데이터 모델 · 데이터 흐름 · 컴포넌트 역할/경계)
+design-structure (데이터 모델 · 데이터 흐름 · 컴포넌트 역할/경계 · 제1원리 재설계)
   --> tdd (공개 시그니처와 SPEC 불변식 기준 실패 테스트 먼저 작성)
-    --> sequence-and-simplify (추가 전 제거 · 단위 검증 · 커밋 순서 · 도구화)
-      --> verify-and-measure (실제 산출물 실행 증명 · 수치 편차·병목 확인·교란 배제)
-        --> harness-discipline (컨텍스트 보호 · 반복 교정을 타입·린트·스크립트로 고정)
+    --> debug-root-cause (재현 · 근본 원인 추적 · 2회 실패 시 전제 검증)
+      --> sequence-and-simplify (추가 전 제거 · 호환 계층 금지 · 인지 부담 축소 · 단위 검증 · 멱등성 · 도구화)
+        --> verify-and-measure (실제 산출물 실행 증명 · 수치 편차·병목 확인·교란 배제)
+          --> harness-discipline (컨텍스트 보호 · 반복 교정을 타입·린트·스크립트로 고정)
 ```
 
 ## 포함된 스킬
 
 | 스킬 | 다루는 작업 | 반영한 `pstack` 항목 |
 | --- | --- | --- |
-| [design-structure](skills/design-structure/SKILL.md) | 스펙 작성, 데이터 모델링, 데이터 흐름·컴포넌트 역할과 경계 정의, 대안 비교 | `foundational-thinking`, `model-the-domain`, `architect`, `boundary-discipline`, `exhaust-the-design-space` |
+| [design-structure](skills/design-structure/SKILL.md) | 스펙 작성, 데이터 모델링, 데이터 흐름·컴포넌트 역할과 경계 정의, 제1원리 재설계, 대안 비교 | `foundational-thinking`, `model-the-domain`, `architect`, `boundary-discipline`, `redesign-from-first-principles`, `exhaust-the-design-space` |
 | [tdd](skills/tdd/SKILL.md) | 확정된 데이터·컴포넌트 공개 계약 기준 실패 테스트 먼저 작성, 버그 회귀 테스트 | `tdd`, `test-behavior-not-implementation` |
-| [sequence-and-simplify](skills/sequence-and-simplify/SKILL.md) | 기능 추가, 리팩터링, 마이그레이션, 커밋·PR 순서, 반복 작업 도구화 | `subtract-before-you-add`, `sequence-verifiable-units`, `build-the-lever` |
+| [debug-root-cause](skills/debug-root-cause/SKILL.md) | 버그 수정, 테스트·빌드·런타임 실패 원인 추적, 반복 실패 시 전제 검증 | `fix-root-causes`, `attack-the-premise`, `bug-fix` |
+| [sequence-and-simplify](skills/sequence-and-simplify/SKILL.md) | 기능 추가, 리팩터링, 마이그레이션, 상태 변경·배치, 커밋·PR 순서, 반복 작업 도구화 | `subtract-before-you-add`, `migrate-callers-then-delete-legacy-apis`, `outcome-oriented-execution`, `minimize-reader-load`, `sequence-verifiable-units`, `make-operations-idempotent`, `build-the-lever` |
 | [verify-and-measure](skills/verify-and-measure/SKILL.md) | 완료 전 실행 증명, 벤치마크·성능·평가 수치 검증 | `prove-it-works`, `explain-the-number` |
 | [harness-discipline](skills/harness-discipline/SKILL.md) | 대량 탐색·출력 컨텍스트 관리, 반복 교정을 타입·린트·스크립트로 고정 | `guard-the-context-window`, `encode-lessons-in-structure` |
 
@@ -26,7 +28,7 @@ design-structure (데이터 모델 · 데이터 흐름 · 컴포넌트 역할/�
 ## 참고한 `pstack` 전체 목록과 반영 현황
 
 스킬이나 원칙을 추가로 도입할 때 찾아보기 위한 참고 목록입니다.
-[cursor/plugins/pstack](https://github.com/cursor/plugins/tree/main/pstack)의 `main` 브랜치(2026-12-02 확인)를 기준으로 작성했으며, 현재 이 플러그인에 반영한 14개 항목만 체크했습니다.
+[cursor/plugins/pstack](https://github.com/cursor/plugins/tree/main/pstack)의 `main` 브랜치(2026-12-02 확인)를 기준으로 작성했으며, 현재 이 플러그인에 반영한 22개 항목만 체크했습니다.
 
 - 루트 문서: [pstack README](https://github.com/cursor/plugins/blob/main/pstack/README.md) · [가이드 문서](https://github.com/cursor/plugins/blob/main/pstack/docs/guide/README.md) · [Claude Code 어댑터](https://github.com/cursor/plugins/blob/main/pstack/docs/harness/claude-code.md) · [Benny 자동화 팩](https://github.com/cursor/plugins/blob/main/pstack/automations/benny/README.md)
 
@@ -80,11 +82,11 @@ design-structure (데이터 모델 · 데이터 흐름 · 컴포넌트 역할/�
 #### Core — 사고 · 문제 정의 · 단순화 (10개)
 - [ ] [`principle-laziness-protocol`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-laziness-protocol/SKILL.md): 삭제와 문제를 해결하는 최소 변경을 우선
 - [x] [`principle-foundational-thinking`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-foundational-thinking/SKILL.md) → [design-structure](skills/design-structure/SKILL.md): 로직 작성 전에 핵심 타입·자료구조·동시 주체 간 공유 상태를 먼저 바로잡기
-- [ ] [`principle-redesign-from-first-principles`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-redesign-from-first-principles/SKILL.md): 기존 구조에 덧붙이지 말고 처음부터 그 요구사항이 기본 전제였던 것처럼 재설계
-- [ ] [`principle-attack-the-premise`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-attack-the-premise/SKILL.md): 같은 전제를 공유한 수정이 같은 게이트에서 2회 이상 실패하면 전제를 적고 직접 검증
+- [x] [`principle-redesign-from-first-principles`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-redesign-from-first-principles/SKILL.md) → [design-structure](skills/design-structure/SKILL.md): 기존 구조에 덧붙이지 말고 처음부터 그 요구사항이 기본 전제였던 것처럼 재설계
+- [x] [`principle-attack-the-premise`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-attack-the-premise/SKILL.md) → [debug-root-cause](skills/debug-root-cause/SKILL.md): 같은 전제를 공유한 수정이 같은 게이트에서 2회 이상 실패하면 전제를 적고 직접 검증
 - [x] [`principle-subtract-before-you-add`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-subtract-before-you-add/SKILL.md) → [sequence-and-simplify](skills/sequence-and-simplify/SKILL.md): 죽은 코드·중복 검증기·stub 참조를 먼저 제거한 뒤 단순해진 기반 위에 구축
-- [ ] [`principle-minimize-reader-load`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-minimize-reader-load/SKILL.md): 질문과 답 사이 계층과 숨은 상태를 줄이고, 1회 호출 래퍼 제거 및 가변 범위 축소
-- [ ] [`principle-outcome-oriented-execution`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-outcome-oriented-execution/SKILL.md): 전면 재작성·마이그레이션 시 임시 호환 코드로 중간 상태를 유지하지 말고 목표 아키텍처로 수렴
+- [x] [`principle-minimize-reader-load`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-minimize-reader-load/SKILL.md) → [sequence-and-simplify](skills/sequence-and-simplify/SKILL.md): 질문과 답 사이 계층과 숨은 상태를 줄이고, 1회 호출 래퍼 제거 및 가변 범위 축소
+- [x] [`principle-outcome-oriented-execution`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-outcome-oriented-execution/SKILL.md) → [sequence-and-simplify](skills/sequence-and-simplify/SKILL.md): 전면 재작성·마이그레이션 시 임시 호환 코드로 중간 상태를 유지하지 말고 목표 아키텍처로 수렴
 - [ ] [`principle-experience-first`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-experience-first/SKILL.md): 구현 편의보다 사용자 경험을 우선하고, 거친 기능 여러 개보다 완성도 높은 적은 기능을 출시
 - [x] [`principle-exhaust-the-design-space`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-exhaust-the-design-space/SKILL.md) → [design-structure](skills/design-structure/SKILL.md): 확정하기 전에 서로 다른 프로토타입 2~3개를 나란히 비교
 - [x] [`principle-build-the-lever`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-build-the-lever/SKILL.md) → [sequence-and-simplify](skills/sequence-and-simplify/SKILL.md): 손으로 반복 작업하는 대신 재실행해 검증할 수 있는 도구(codemod·스크립트·생성기·스킬)를 제작
@@ -93,13 +95,13 @@ design-structure (데이터 모델 · 데이터 흐름 · 컴포넌트 역할/�
 - [x] [`principle-model-the-domain`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-model-the-domain/SKILL.md) → [design-structure](skills/design-structure/SKILL.md): 흩어진 조건문 대신 데이터 구조로 도메인 규칙을 표현
 - [x] [`principle-boundary-discipline`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-boundary-discipline/SKILL.md) → [design-structure](skills/design-structure/SKILL.md): 방어 검사는 시스템 경계(CLI·설정·네트워크·외부 API)에 모으고 내부 타입은 신뢰하며 비즈니스 로직은 순수 함수로 유지
 - [ ] [`principle-type-system-discipline`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-type-system-discipline/SKILL.md): 불가능한 상태를 표현할 수 없게 만들고, 의미 원시 타입 브랜딩·경계 파싱·분기 완전성·단일 스키마 파생 적용
-- [ ] [`principle-make-operations-idempotent`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-make-operations-idempotent/SKILL.md): 부분 실행 이력과 무관하게 재실행 시 같은 최종 상태로 수렴하게 설계
-- [ ] [`principle-migrate-callers-then-delete-legacy-apis`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-migrate-callers-then-delete-legacy-apis/SKILL.md): 호환 계층을 남기지 않고 같은 작업 흐름에서 호출부 이전과 구 API 삭제를 함께 완료
+- [x] [`principle-make-operations-idempotent`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-make-operations-idempotent/SKILL.md) → [sequence-and-simplify](skills/sequence-and-simplify/SKILL.md): 부분 실행 이력과 무관하게 재실행 시 같은 최종 상태로 수렴하게 설계
+- [x] [`principle-migrate-callers-then-delete-legacy-apis`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-migrate-callers-then-delete-legacy-apis/SKILL.md) → [sequence-and-simplify](skills/sequence-and-simplify/SKILL.md): 호환 계층을 남기지 않고 같은 작업 흐름에서 호출부 이전과 구 API 삭제를 함께 완료
 - [ ] [`principle-separate-before-serializing-shared-state`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-separate-before-serializing-shared-state/SKILL.md): 공유 상태 자체를 먼저 없애고, 단일 공유 작성자가 진짜 불변식일 때만 구조적으로 직렬화
 
 #### Verification — 검증 · 원인 분석 · 테스트 (5개)
 - [x] [`principle-prove-it-works`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-prove-it-works/SKILL.md) → [verify-and-measure](skills/verify-and-measure/SKILL.md): 완료 선언 전에 컴파일·추측이 아니라 실제 산출물 실행·값 확인·diff 검사로 증명
-- [ ] [`principle-fix-root-causes`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-fix-root-causes/SKILL.md): 증상을 처음 잘못된 지점까지 거슬러 올라가 수정하고, 정당한 상태일 때만 방어 가드 허용
+- [x] [`principle-fix-root-causes`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-fix-root-causes/SKILL.md) → [debug-root-cause](skills/debug-root-cause/SKILL.md): 증상을 처음 잘못된 지점까지 거슬러 올라가 수정하고, 정당한 상태일 때만 방어 가드 허용
 - [x] [`principle-sequence-verifiable-units`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-sequence-verifiable-units/SKILL.md) → [sequence-and-simplify](skills/sequence-and-simplify/SKILL.md): 다단계 작업·커밋·PR 스택을 매 단위가 검증 가능한 상태로 끝나도록 분할하고 순서 배치
 - [x] [`principle-test-behavior-not-implementation`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-test-behavior-not-implementation/SKILL.md) → [tdd](skills/tdd/SKILL.md): 내부 구현이 아니라 사용자가 관찰하는 동작을 검증해 리팩터링에 깨지지 않게 작성
 - [x] [`principle-explain-the-number`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-explain-the-number/SKILL.md) → [verify-and-measure](skills/verify-and-measure/SKILL.md): 측정 수치를 보고·신뢰하기 전에 병목 요인을 찾고 엉뚱한 대상을 잰 것이 아닌지 검증
@@ -113,7 +115,7 @@ design-structure (데이터 모델 · 데이터 흐름 · 컴포넌트 역할/�
 
 #### 일상 개발 (6개)
 - [ ] [`investigation.md`](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/playbooks/investigation.md): 코드를 수정하지 않고 동작 방식·설계 배경·확실성 여부를 읽기 전용으로 조사
-- [ ] [`bug-fix.md`](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/playbooks/bug-fix.md): 결함 재현 → 근본 원인 추적 → 런타임 증거와 함께 수정
+- [x] [`bug-fix.md`](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/playbooks/bug-fix.md) → [debug-root-cause](skills/debug-root-cause/SKILL.md): 결함 재현 → 근본 원인 추적 → 런타임 증거와 함께 수정
 - [ ] [`feature.md`](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/playbooks/feature.md): 데이터 형태를 먼저 이름 짓고 새 기능 또는 변경 동작을 구현·검증
 - [ ] [`refactoring.md`](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/playbooks/refactoring.md): 동작을 유지하면서 코드 구조나 형태를 단순화
 - [ ] [`prototype.md`](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/playbooks/prototype.md): 설계·동작 결정을 적은 비용으로 내리기 위한 폐기용 스케치 제작·비교
