@@ -6,7 +6,7 @@
 | 작업 | 처음 볼 곳 |
 | --- | --- |
 | 주석과 개발 문서의 교정 기준 변경 | [edit-korean-dev-prose/SKILL.md](plugins/korean-dev-prose/skills/edit-korean-dev-prose/SKILL.md) |
-| 엔지니어링 원칙 스킬(설계·TDD·변경·검증·하네스) 기준 변경 | [engineering-principles/README.md](plugins/engineering-principles/README.md)와 각 스킬의 `SKILL.md` |
+| 엔지니어링 원칙 스킬(설계·TDD·디버깅·변경·검증·하네스) 기준 변경 | [engineering-principles/README.md](plugins/engineering-principles/README.md)와 각 스킬의 `SKILL.md` |
 | 영상 분석에서 자막·전사·OCR을 시간순으로 합치는 방식 변경 | [video_evidence.py](plugins/video-analysis/skills/video-analysis/scripts/video_evidence.py)의 `build_timeline`과 [테스트](tests/test_video_analysis.py) |
 | 화면 글자의 위치가 어긋날 때 | [ocr.swift](plugins/video-analysis/skills/video-analysis/scripts/ocr.swift)의 좌표 변환과 [video_evidence.py](plugins/video-analysis/skills/video-analysis/scripts/video_evidence.py)의 `normalized_ocr_box` |
 | 플러그인 추가 또는 목록에서 누락된 항목 확인 | [Codex 목록](.agents/plugins/marketplace.json), [Claude Code 목록](.claude-plugin/marketplace.json), [두 목록과 패키지를 대조하는 테스트](tests/test_catalog.py) |
