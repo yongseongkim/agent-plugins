@@ -26,3 +26,5 @@ agy plugin install ./plugins/korean-dev-prose
 ```
 
 설치한 뒤 작업할 프로젝트에서 새 세션을 열고 “edit-korean-dev-prose로 이번 PR의 주석을 다듬어줘”라고 요청합니다.
+Claude Code와 Antigravity에서는 주석, 한국어 문구, Markdown 파일을 처음 수정할 때 대화마다 한 번 자동으로 스킬을 읽도록 안내합니다.
+Codex에서는 프롬프트로 스킬을 지정해 호출합니다.
