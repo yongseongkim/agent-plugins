@@ -53,3 +53,22 @@ class CatalogTests(unittest.TestCase):
         legacy = ROOT / "skills/video-analysis"
         self.assertTrue(legacy.is_symlink())
         self.assertEqual(legacy.resolve(strict=True), ROOT / "plugins/video-analysis/skills/video-analysis")
+
+    def test_korean_dev_prose_declares_antigravity_and_claude_hooks(self):
+        package = ROOT / "plugins/korean-dev-prose"
+        hook_script = package / "hooks/remind_prose_skill.py"
+        self.assertTrue(hook_script.is_file())
+        self.assertFalse((package / "hooks/hooks.json").exists())
+
+        agy_hooks = read_json(package / "hooks.json")
+        self.assertIn("remind-edit-korean-dev-prose", agy_hooks)
+        spec = agy_hooks["remind-edit-korean-dev-prose"]
+        self.assertEqual([entry["matcher"] for entry in spec["PreToolUse"]], ["write_file|edit_file"])
+        self.assertEqual([entry["matcher"] for entry in spec["PostToolUse"]], ["read_file"])
+
+        claude_manifest = read_json(package / ".claude-plugin/plugin.json")
+        claude_hooks_rel = claude_manifest["hooks"]
+        self.assertEqual(claude_hooks_rel, "./hooks/claude-hooks.json")
+        claude_hooks = read_json(package / claude_hooks_rel)["hooks"]
+        self.assertEqual([entry["matcher"] for entry in claude_hooks["SessionStart"]], ["clear|compact"])
+        self.assertEqual([entry["matcher"] for entry in claude_hooks["PostToolUse"]], ["Edit|Write|MultiEdit"])
