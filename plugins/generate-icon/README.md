@@ -1,10 +1,10 @@
-# 서비스 브랜드 아이콘 제작
+# 서비스 로고·앱 아이콘 제작
 
-서비스 로고 심볼과 웹·모바일 앱 아이콘을 비교 시트로 탐색하고, 앱 아이콘과 웹·UI용 자산을 분리해 생성·검증하는 플러그인입니다.
+서비스 로고 심볼과 웹·모바일 앱 아이콘을 비교 시트로 탐색하고, 앱 아이콘과 웹·UI 로고용 자산을 분리해 생성·검증하는 플러그인입니다.
 
 ```text
 도메인·토큰 확인 --> render_sheet.py (임시 폴더 4안 비교 시트)
-  --> 육안 검수·수렴 --> 표면 분리 (앱 단색 배경 / 웹·UI 투명 심볼)
+  --> 육안 검수·시안 확정 --> 배경·여백 분리 (앱 단색 배경 / 웹·UI 투명 심볼)
     --> export_web_icons.py · Android VectorDrawable (자산 생성)
       --> verify_icons.py · 빌드·육안 확인 (검증)
 ```
@@ -15,7 +15,7 @@
 
 | 항목 | 역할 |
 | --- | --- |
-| [generate-icon 스킬](skills/generate-icon/SKILL.md) | 도메인·팔레트 확인, 미니멀 기하학 규칙, `<mask>`·흰 덮개·접선 연속성(G1) 함정 방지, 임시 폴더 비교 시트 탐색, 최종 검증과 PR 정리 지침 |
+| [generate-icon 스킬](skills/generate-icon/SKILL.md) | 도메인·색상 확인, 도형 단순화 규칙, `<mask>`·흰 덮개·접선 연속성(G1) 함정 방지, 임시 폴더 비교 시트 검토, 최종 검증과 PR 정리 지침 |
 | [웹·PWA 가이드](skills/generate-icon/references/web.md) | 일반 웹·Next.js App Router 자산 6종 배치, Chrome headless와 Python `struct` ICO 생성, FastAPI 등 같은 출처(same-origin) 백엔드의 허용 목록(allowlist) 정적 서빙과 테스트 |
 | [Android 가이드](skills/generate-icon/references/android.md) | `ic_launcher_foreground.xml` 원본 벡터 구성, Material You 단색 음각, 레거시 `mipmap-*` 4× 슈퍼샘플링, `ic_brand_logo.xml`, Android 12+ 스플래시, Robolectric Compose 실물 캡처 |
 | [render_sheet.py](skills/generate-icon/scripts/render_sheet.py) | 후보 SVG 여러 개를 스퀘클(squircle)·원형(라이트/다크 배경)·16px 브라우저 탭·28px UI 헤더 한 장의 2× PNG 비교 시트로 렌더링 |
@@ -27,7 +27,7 @@
 포함된 스크립트는 Python 3.9 이상 표준 라이브러리만 사용하며, PNG 렌더링에는 로컬 Chrome 또는 Chromium 계열 브라우저를 사용합니다.
 
 ```sh
-# 1. 임시 폴더의 후보 SVG 4종으로 비교 시트 PNG를 만든다
+# 1. 임시 폴더의 후보 SVG 4종으로 비교 시트 PNG를 만듭니다.
 python3 plugins/generate-icon/skills/generate-icon/scripts/render_sheet.py \
   --title "Round 1 — 메타포 탐색" \
   --brand "MyService" \
@@ -37,13 +37,13 @@ python3 plugins/generate-icon/skills/generate-icon/scripts/render_sheet.py \
   C:안3:/tmp/generate-icon-scratch/c.svg \
   D:안4:/tmp/generate-icon-scratch/d.svg
 
-# 2. 확정한 심볼 SVG로 웹·PWA 자산을 생성한다 (standard 또는 nextjs)
+# 2. 확정한 심볼 SVG로 웹·PWA 자산을 생성합니다 (standard 또는 nextjs).
 python3 plugins/generate-icon/skills/generate-icon/scripts/export_web_icons.py \
   --symbol /tmp/generate-icon-scratch/final-symbol.svg \
   --layout standard \
   --out-dir public
 
-# 3. 생성한 SVG·PNG·ICO를 자동 검사한다
+# 3. 생성한 SVG·PNG·ICO를 자동 검사합니다.
 python3 plugins/generate-icon/skills/generate-icon/scripts/verify_icons.py \
   web public --layout standard --app-bg "#FFFFFF"
 ```
