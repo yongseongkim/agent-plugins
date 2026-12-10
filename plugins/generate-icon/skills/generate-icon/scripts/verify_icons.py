@@ -464,6 +464,7 @@ def audit_png(
         fill_ratio = max((max_x - min_x + 1) / png.width, (max_y - min_y + 1) / png.height)
         result.info["contentBbox"] = [min_x, min_y, max_x, max_y]
         result.info["fillRatio"] = round(fill_ratio, 4)
+        # 16px에서는 1~2px 반올림만으로 점유율 변동이 커서 여백 검사는 32px 이상에서만 수행한다.
         if png.width >= 32 and fill_ratio < 0.65:
             result.warnings.append(
                 f"Transparent icon fill ratio ({fill_ratio:.1%}) is under 65%; verify app-icon padding was removed"
@@ -522,7 +523,6 @@ def audit_ico(
             result.errors.append(f"favicon.ico is missing required {size}x{size} frame")
 
     for frame in frames:
-        # 각 프레임은 이미 디코딩된 PNG가 맞는지 픽셀 단위 투명도·빈 이미지 여부까지 검사한다.
         corners = (
             (0, 0),
             (frame.width - 1, 0),

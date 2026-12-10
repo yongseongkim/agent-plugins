@@ -16,7 +16,7 @@ SVG_OPEN_TAG_RE = re.compile(r"<svg\b([^>]*)>", re.DOTALL)
 SVG_CLOSE_TAG_RE = re.compile(r"</svg\s*>\s*$", re.DOTALL)
 ATTR_RE = re.compile(r'([:\w-]+)\s*=\s*(?:"([^"]*)"|\'([^\']*)\')')
 
-# 내부 중첩 <svg>로 옮길 때 외곽 캔버스 크기와 충돌하는 속성만 제외하고 fill·stroke 같은 상속 속성은 유지한다.
+# 내부 중첩 <svg>로 옮길 때 배치·크기를 덮어쓰는 속성만 빼고, 자식 요소가 물려받는 fill·stroke 같은 속성은 유지한다.
 INNER_SVG_STRIPPED_ATTRS = frozenset({
     "xmlns",
     "width",
@@ -104,7 +104,7 @@ def scope_svg_ids(svg_text: str, prefix: str) -> str:
         return svg_text
 
     result = svg_text
-    # 짧은 ID가 긴 ID의 앞부분을 먼저 치환하지 않도록 길이 역순으로 치환한다.
+    # 새 접두사를 붙인 ID가 기존에 있던 더 긴 ID와 겹쳐 두 번 치환되지 않도록 긴 ID부터 바꾼다.
     for old_id in sorted(ids, key=len, reverse=True):
         new_id = f"{prefix}{old_id}"
         escaped = re.escape(old_id)
@@ -193,7 +193,7 @@ def prepare_inline_svg(svg_text: str, prefix: str) -> str:
     if self_closing:
         attrs_raw = attrs_raw.rstrip()[:-1]
 
-    # width/height를 제거해 미리보기 컨테이너 크기에 맞게 viewBox 비율대로 스케일한다.
+    # 원본 width·height 대신 100%를 지정해 미리보기 상자 안에서 viewBox 비율대로 크기를 맞춘다.
     kept_attrs = []
     for attr_name, dq_val, sq_val in ATTR_RE.findall(attrs_raw):
         if attr_name in ("width", "height"):
@@ -291,8 +291,8 @@ def render_html_to_png(
 
 
 def wrap_svg_as_html(svg_text: str, width: int, height: int, *, background: str = "transparent") -> str:
-    # macOS Chrome --headless=new에서 180~192px 구간은 100% 뷰포트 레이아웃이 비는 경우가 있어
-    # 명시적 px 크기와 직계 자식 선택자(body>svg)로 외곽 캔버스만 고정한다.
+    # macOS Chrome --headless=new에서 180·192px 크기로 100% 레이아웃을 렌더하면 빈 이미지가 나올 수 있다.
+    # px 크기를 직접 지정하고, 중첩된 내부 <svg>를 건드리지 않도록 직계 자식(body>svg)에만 적용한다.
     return (
         "<!doctype html><html><head><meta charset=\"utf-8\"><style>"
         f"html,body{{margin:0;padding:0;width:{width}px;height:{height}px;background:{background};overflow:hidden;}}"
