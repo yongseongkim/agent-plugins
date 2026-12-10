@@ -1,6 +1,6 @@
 # 엔지니어링 원칙
 
-데이터 모델링과 컴포넌트 경계 설계, 경계 기반 TDD, 근본 원인 디버깅, 변경 순서, 실행·수치 검증, 하네스 구조화 기준을 작업 단계별 스킬 6개로 묶은 플러그인입니다.
+데이터 모델링과 컴포넌트 경계 설계, 경계 기반 TDD, 근본 원인 디버깅, 변경 순서, 실행·수치 검증, 변경 리뷰와 위험 점검, 하네스 구조화 기준을 작업 단계별 스킬 7개로 묶은 플러그인입니다.
 설계할 때나 TDD로 비즈니스 로직을 구현할 때처럼 필요한 시점의 스킬만 골라 적용할 수 있습니다.
 
 ```text
@@ -9,8 +9,11 @@ design-structure (데이터 모델 · 데이터 흐름 · 컴포넌트 역할/�
     --> debug-root-cause (재현 · 근본 원인 추적 · 2회 실패 시 전제 검증)
       --> sequence-and-simplify (추가 전 제거 · 호환 계층 금지 · 인지 부담 축소 · 단위 검증 · 멱등성 · 도구화)
         --> verify-and-measure (실제 산출물 실행 증명 · 수치 편차·병목 확인·교란 배제)
-          --> harness-discipline (컨텍스트 보호 · 반복 교정을 타입·린트·스크립트로 고정)
+          --> review-changes (REVIEW.md 맥락 · 위험 등급 · 의도/필요성/설계 · blast radius · 도메인 테스트)
+            --> harness-discipline (컨텍스트 보호 · 반복 교정을 타입·린트·스크립트로 고정)
 ```
+
+화살표(`-->`)는 설계부터 하네스 정리까지의 작업 순서입니다.
 
 ## 포함된 스킬
 
@@ -21,14 +24,15 @@ design-structure (데이터 모델 · 데이터 흐름 · 컴포넌트 역할/�
 | [debug-root-cause](skills/debug-root-cause/SKILL.md) | 버그 수정, 테스트·빌드·런타임 실패 원인 추적, 반복 실패 시 전제 검증 | `fix-root-causes`, `attack-the-premise`, `bug-fix` |
 | [sequence-and-simplify](skills/sequence-and-simplify/SKILL.md) | 기능 추가, 리팩터링, 마이그레이션, 상태 변경·배치, 커밋·PR 순서, 반복 작업 도구화 | `subtract-before-you-add`, `migrate-callers-then-delete-legacy-apis`, `outcome-oriented-execution`, `minimize-reader-load`, `sequence-verifiable-units`, `make-operations-idempotent`, `build-the-lever` |
 | [verify-and-measure](skills/verify-and-measure/SKILL.md) | 완료 전 실행 증명, 벤치마크·성능·평가 수치 검증 | `prove-it-works`, `explain-the-number` |
+| [review-changes](skills/review-changes/SKILL.md) | 로컬 변경·브랜치·PR 리뷰, 위험 등급 분류, 의도·필요성·설계·blast radius·도메인 테스트 점검, `REVIEW.md` 참조 | `blast-radius` ([리뷰가 병목이다](../../docs/videos/OuiJiD18ndU-review-is-the-bottleneck.md), [AI 코드 리뷰 에이전트](../../docs/videos/Be5b6D1IoLI-ai-code-review-agent.md) 참고) |
 | [harness-discipline](skills/harness-discipline/SKILL.md) | 대량 탐색·출력 컨텍스트 관리, 반복 교정을 타입·린트·스크립트로 고정 | `guard-the-context-window`, `encode-lessons-in-structure` |
 
-[플러그인 설치](../README.md#플러그인으로-설치할-때) · [Lauren Tan 강연 정리](../../docs/videos/O_zcc6Xl12g-all-code-is-slop-except-mine.md) · [pstack 분석 영상 정리](../../docs/videos/u2oDdU6z4Bw-pstack-deep-dive.md)
+[플러그인 설치](../README.md#플러그인으로-설치할-때) · [Lauren Tan 강연 정리](../../docs/videos/O_zcc6Xl12g-all-code-is-slop-except-mine.md) · [pstack 분석 영상 정리](../../docs/videos/u2oDdU6z4Bw-pstack-deep-dive.md) · [리뷰가 병목이다 정리](../../docs/videos/OuiJiD18ndU-review-is-the-bottleneck.md) · [AI 코드 리뷰 에이전트 정리](../../docs/videos/Be5b6D1IoLI-ai-code-review-agent.md)
 
 ## 참고한 `pstack` 전체 목록과 반영 현황
 
 스킬이나 원칙을 추가로 도입할 때 찾아보기 위한 참고 목록입니다.
-[cursor/plugins/pstack](https://github.com/cursor/plugins/tree/main/pstack)의 `main` 브랜치(2026-12-02 확인)를 기준으로 작성했으며, 현재 이 플러그인에 반영한 22개 항목만 체크했습니다.
+[cursor/plugins/pstack](https://github.com/cursor/plugins/tree/main/pstack)의 `main` 브랜치(2026-12-02 확인)를 기준으로 작성했으며, 현재 이 플러그인에 반영한 23개 항목만 체크했습니다.
 
 - 루트 문서: [pstack README](https://github.com/cursor/plugins/blob/main/pstack/README.md) · [가이드 문서](https://github.com/cursor/plugins/blob/main/pstack/docs/guide/README.md) · [Claude Code 어댑터](https://github.com/cursor/plugins/blob/main/pstack/docs/harness/claude-code.md) · [Benny 자동화 팩](https://github.com/cursor/plugins/blob/main/pstack/automations/benny/README.md)
 
@@ -40,7 +44,7 @@ design-structure (데이터 모델 · 데이터 흐름 · 컴포넌트 역할/�
 - [ ] [`create-formal-verification-skill`](https://github.com/cursor/plugins/blob/main/pstack/skills/create-formal-verification-skill/SKILL.md): 일반 테스트로 잡기 어려운 경쟁 조건·재시도·상태 머신·파서 등을 정형 검증(TLA+/Lean 등)하고 재검사 스킬 생성
 - [ ] [`maintain-formal-verification-skill`](https://github.com/cursor/plugins/blob/main/pstack/skills/maintain-formal-verification-skill/SKILL.md): 코드 변경에 맞춰 정형 검증 모델·하네스·속성을 갱신하고 실패가 모델 불일치(drift)인지 코드 버그인지 구분
 - [ ] [`statechart`](https://github.com/cursor/plugins/blob/main/pstack/skills/statechart/SKILL.md): TLA+ 모델이나 Lean 4 증명을 검사해 Mermaid 상태도로 그리고 규칙 위반·미증명 구간과 최단 경로를 표시
-- [ ] [`blast-radius`](https://github.com/cursor/plugins/blob/main/pstack/skills/blast-radius/SKILL.md): 작아 보이는 변경이 diff 바깥에서 깨뜨릴 수 있는 지점을 찾고, 안전 근거 1건을 실제 코드 실행으로 증명
+- [x] [`blast-radius`](https://github.com/cursor/plugins/blob/main/pstack/skills/blast-radius/SKILL.md) → [review-changes](skills/review-changes/SKILL.md): 작아 보이는 변경이 diff 바깥에서 깨뜨릴 수 있는 지점을 찾고, 안전 근거 1건을 실제 코드 실행으로 증명
 - [ ] [`benchmark-checklist`](https://github.com/cursor/plugins/blob/main/pstack/skills/benchmark-checklist/SKILL.md): 벤치마크·속도 향상·회귀 수치를 보고하거나 판단하기 전에 병목 요인(limiter)·튜닝·오차·반복 실행·전체 실행 경로(end-to-end) 관련성을 점검
 - [x] [`tdd`](https://github.com/cursor/plugins/blob/main/pstack/skills/tdd/SKILL.md) → [tdd](skills/tdd/SKILL.md): 로컬 테스트 실행 비용이 작은 버그 수정과 경계 구현에서 실패하는 테스트를 먼저 작성한 뒤 구현
 
