@@ -22,10 +22,10 @@ design-structure (데이터 모델 · 데이터 흐름 · 컴포넌트 역할/�
 | [debug-root-cause](skills/debug-root-cause/SKILL.md) | 버그 수정, 테스트·빌드·런타임 실패 원인 추적, 반복 실패 시 전제 검증 | `fix-root-causes`, `attack-the-premise`, `bug-fix` |
 | [sequence-and-simplify](skills/sequence-and-simplify/SKILL.md) | 기능 추가, 리팩터링, 마이그레이션, 상태 변경·배치, 커밋·PR 순서, 반복 작업 도구화 | `subtract-before-you-add`, `migrate-callers-then-delete-legacy-apis`, `outcome-oriented-execution`, `minimize-reader-load`, `sequence-verifiable-units`, `make-operations-idempotent`, `build-the-lever` |
 | [verify-and-measure](skills/verify-and-measure/SKILL.md) | 완료 전 실행 증명, 벤치마크·성능·평가 수치 검증 | `prove-it-works`, `explain-the-number` |
-| [review-changes](skills/review-changes/SKILL.md) | 로컬 변경·브랜치·PR 리뷰, 위험 등급 분류, 의도·필요성·설계·blast radius·도메인 테스트 점검, `REVIEW.md` 참조 | `blast-radius` ([리뷰가 병목이다](https://www.youtube.com/watch?v=OuiJiD18ndU) 참고) |
+| [review-changes](skills/review-changes/SKILL.md) | 로컬 변경·브랜치·PR 리뷰, 위험 등급 분류, 의도·필요성·설계·blast radius·도메인 테스트 점검, `REVIEW.md` 참조 | `blast-radius` ([리뷰가 병목이다](../../docs/videos/OuiJiD18ndU-review-is-the-bottleneck.md), [AI 코드 리뷰 에이전트](../../docs/videos/Be5b6D1IoLI-ai-code-review-agent.md) 참고) |
 | [harness-discipline](skills/harness-discipline/SKILL.md) | 대량 탐색·출력 컨텍스트 관리, 반복 교정을 타입·린트·스크립트로 고정 | `guard-the-context-window`, `encode-lessons-in-structure` |
 
-[플러그인 설치](../README.md#플러그인으로-설치할-때) · [Lauren Tan 강연 정리](../../docs/videos/O_zcc6Xl12g-all-code-is-slop-except-mine.md) · [pstack 분석 영상 정리](../../docs/videos/u2oDdU6z4Bw-pstack-deep-dive.md)
+[플러그인 설치](../README.md#플러그인으로-설치할-때) · [Lauren Tan 강연 정리](../../docs/videos/O_zcc6Xl12g-all-code-is-slop-except-mine.md) · [pstack 분석 영상 정리](../../docs/videos/u2oDdU6z4Bw-pstack-deep-dive.md) · [리뷰가 병목이다 정리](../../docs/videos/OuiJiD18ndU-review-is-the-bottleneck.md) · [AI 코드 리뷰 에이전트 정리](../../docs/videos/Be5b6D1IoLI-ai-code-review-agent.md)
 
 ## 참고한 `pstack` 전체 목록과 반영 현황
 
