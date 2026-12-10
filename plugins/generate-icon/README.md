@@ -3,7 +3,7 @@
 서비스 로고 심볼과 웹·모바일 앱 아이콘을 비교 시트로 탐색하고, 앱 아이콘과 웹·UI 로고용 자산을 분리해 생성·검증하는 플러그인입니다.
 
 ```text
-도메인·토큰 확인 --> render_sheet.py (임시 폴더 4안 비교 시트)
+도메인·색상 확인 --> render_sheet.py (임시 폴더 4안 비교 시트)
   --> 육안 검수·시안 확정 --> 배경·여백 분리 (앱 단색 배경 / 웹·UI 투명 심볼)
     --> export_web_icons.py · Android VectorDrawable (자산 생성)
       --> verify_icons.py · 빌드·육안 확인 (검증)
