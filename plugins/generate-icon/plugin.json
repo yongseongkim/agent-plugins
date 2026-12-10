@@ -1,0 +1,7 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "generate-icon",
+  "version": "1.0.0",
+  "author": { "name": "yongseongkim" },
+  "description": "서비스의 미니멀 벡터 로고와 웹·모바일 앱 아이콘을 다중 시안 비교로 탐색하고, 표면별로 분리된 자산과 검증까지 일괄 구성합니다."
+}
