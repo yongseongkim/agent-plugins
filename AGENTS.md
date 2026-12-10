@@ -8,6 +8,7 @@
 | 주석과 개발 문서의 교정 기준 변경 | [edit-korean-dev-prose/SKILL.md](plugins/korean-dev-prose/skills/edit-korean-dev-prose/SKILL.md) |
 | 주석·문서 편집 시 자동 안내 훅 변경 | [remind_prose_skill.py](plugins/korean-dev-prose/hooks/remind_prose_skill.py), [Antigravity 훅 설정](plugins/korean-dev-prose/hooks.json), [Claude Code 훅 설정](plugins/korean-dev-prose/hooks/claude-hooks.json), [테스트](tests/test_korean_dev_prose_hook.py) |
 | 엔지니어링 원칙 스킬(설계·TDD·디버깅·변경·검증·리뷰·하네스) 기준 변경 | [engineering-principles/README.md](plugins/engineering-principles/README.md)와 각 스킬의 `SKILL.md` |
+| 서비스 로고·앱 아이콘 제작 기준, 비교 시트·웹 자산 생성, 검증 스크립트 변경 | [generate-icon/README.md](plugins/generate-icon/README.md), [generate-icon/SKILL.md](plugins/generate-icon/skills/generate-icon/SKILL.md), [웹 가이드](plugins/generate-icon/skills/generate-icon/references/web.md), [Android 가이드](plugins/generate-icon/skills/generate-icon/references/android.md), [스크립트](plugins/generate-icon/skills/generate-icon/scripts/), [테스트](tests/test_generate_icon.py) |
 | 영상 분석에서 자막·전사·OCR을 시간순으로 합치는 방식 변경 | [video_evidence.py](plugins/video-analysis/skills/video-analysis/scripts/video_evidence.py)의 `build_timeline`과 [테스트](tests/test_video_analysis.py) |
 | 화면 글자의 위치가 어긋날 때 | [ocr.swift](plugins/video-analysis/skills/video-analysis/scripts/ocr.swift)의 좌표 변환과 [video_evidence.py](plugins/video-analysis/skills/video-analysis/scripts/video_evidence.py)의 `normalized_ocr_box` |
 | 플러그인 추가 또는 목록에서 누락된 항목 확인 | [Codex 목록](.agents/plugins/marketplace.json), [Claude Code 목록](.claude-plugin/marketplace.json), [두 목록과 패키지를 대조하는 테스트](tests/test_catalog.py) |
