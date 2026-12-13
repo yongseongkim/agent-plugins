@@ -410,6 +410,267 @@ class RenderAsciiTests(unittest.TestCase):
         rel_prefix = common.glob_to_regex("./src/*.py")
         self.assertIsNotNone(rel_prefix.match("src/app.py"))
 
+    def test_cross_language_jpa_entity_does_not_link_frontend_and_fan_in_edges_group(self):
+        verify = load_module("verify_ascii", VERIFY_SCRIPT)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            repo = Path(tmpdir)
+            _write_files(
+                repo,
+                {
+                    # Nested worktree under .claude must be skipped automatically.
+                    ".claude/worktrees/exp/server/Ride.kt": "@Entity\nclass Ride(val id: Long)\n",
+                    # Frontend TS mentions class name "Ride" as a UI type — must NOT link to JPA DB!
+                    "frontend/app.ts": "export interface Ride { id: number; }\nexport const x: Ride = { id: 1 };\n",
+                    "api/RideController.kt": "package app.api\nimport app.domain.Ride\nclass RideController { val r: Ride? = null }\n",
+                    "worker/RideWorker.kt": "package app.worker\nimport app.domain.Ride\nclass RideWorker { val r: Ride? = null }\n",
+                    "domain/Ride.kt": "package app.domain\nimport jakarta.persistence.Entity\n@Entity\nclass Ride(val id: Long)\n",
+                },
+            )
+            model = {
+                "name": "MiniRide",
+                "root": {
+                    "id": "world",
+                    "kind": "world",
+                    "name": "MiniRide",
+                    "children": [
+                        {
+                            "id": "sys",
+                            "kind": "system",
+                            "name": "MiniRide",
+                            "children": [
+                                {"id": "fe", "kind": "container", "name": "Admin Web", "paths": ["frontend/**"]},
+                                {"id": "api", "kind": "container", "name": "Core API", "paths": ["api/**"]},
+                                {"id": "wrk", "kind": "container", "name": "Worker", "paths": ["worker/**"]},
+                                {"id": "dom", "kind": "container", "name": "Domain", "paths": ["domain/**"]},
+                                {"id": "db", "kind": "datastore", "tables": True, "name": "Primary DB"},
+                            ],
+                        }
+                    ],
+                },
+                "links": [
+                    {"from": "fe", "to": "api", "label": "REST"},
+                    {"from": "api", "to": "dom", "label": "domain"},
+                    {"from": "wrk", "to": "dom", "label": "domain"},
+                ],
+            }
+            model_path = repo / "model.json"
+            model_path.write_text(json.dumps(model), encoding="utf-8")
+
+            res = subprocess.run(
+                [sys.executable, str(RENDER_SCRIPT), str(model_path), "--repo", str(repo), "--view", "containers"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 0, msg=res.stderr)
+            out = res.stdout
+            # Frontend TS must NOT be falsely linked to Primary DB via JVM @Entity symbol "Ride".
+            self.assertNotIn("Admin Web --SQL--> Primary DB", out)
+            # Fan-in edges sharing destination + label collapse onto one line.
+            self.assertIn("Core API, Worker --SQL--> Primary DB", out)
+            self.assertEqual(verify.verify_diagram(out), [])
+
+    def test_runtime_boundary_places_client_on_top_and_external_datastore_below_system(self):
+        verify = load_module("verify_ascii", VERIFY_SCRIPT)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            repo = Path(tmpdir)
+            _write_files(
+                repo,
+                {
+                    "frontend/app.ts": "export const ui = true;\n",
+                    "api/handler.py": "from domain import service\n",
+                    "domain/service.py": "SQL = 'SELECT * FROM orders'\n",
+                    "db/schema.sql": "CREATE TABLE orders (id INT PRIMARY KEY, amount INT);\n",
+                },
+            )
+            model = {
+                "name": "Orders Backend",
+                "root": {
+                    "id": "world",
+                    "kind": "world",
+                    "name": "Orders Backend",
+                    "children": [
+                        {
+                            "id": "web-spa",
+                            "kind": "client",
+                            "name": "Admin Web (SPA)",
+                            "summary": "브라우저 운영 웹 앱",
+                            "paths": ["frontend/**"],
+                        },
+                        {
+                            "id": "backend",
+                            "kind": "system",
+                            "name": "Orders Backend",
+                            "children": [
+                                {"id": "api", "kind": "container", "name": "Core API", "paths": ["api/**"]},
+                                {"id": "dom", "kind": "container", "name": "Domain Core", "paths": ["domain/**"]},
+                            ],
+                        },
+                        {
+                            "id": "db",
+                            "kind": "datastore",
+                            "tables": True,
+                            "name": "Primary DB",
+                            "summary": "관리형 MySQL",
+                            "paths": ["db/**"],
+                        },
+                        {
+                            "id": "outside",
+                            "kind": "outside",
+                            "name": "Outside",
+                            "children": [
+                                {"id": "ext-sqs", "kind": "external", "name": "AWS SQS", "summary": "비동기 큐"},
+                            ],
+                        },
+                    ],
+                },
+                "links": [
+                    {"from": "web-spa", "to": "api", "label": "REST"},
+                    {"from": "api", "to": "dom", "label": "domain"},
+                    {"from": "dom", "to": "ext-sqs", "label": "AWS SDK"},
+                ],
+            }
+            model_path = repo / "model.json"
+            model_path.write_text(json.dumps(model, ensure_ascii=False), encoding="utf-8")
+
+            res = subprocess.run(
+                [sys.executable, str(RENDER_SCRIPT), str(model_path), "--repo", str(repo), "--view", "containers"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 0, msg=res.stderr)
+            out = res.stdout
+            # Client appears above System frame, external datastore appears below System frame.
+            sys_idx = out.index("System: Orders Backend")
+            client_idx = out.index("Admin Web (SPA)")
+            db_idx = out.index("(DB) Primary DB (1 table)")
+            sqs_idx = out.index("AWS SQS")
+            self.assertLess(client_idx, sys_idx)
+            self.assertGreater(db_idx, sys_idx)
+            # External datastore sits below the outgoing gateway alongside AWS SQS.
+            self.assertIn("Domain Core --SQL--> Primary DB", out)
+            self.assertIn("Core API (1 file)", out)
+            self.assertGreater(db_idx, out.index("Domain Core --SQL--> Primary DB"))
+            self.assertLess(abs(db_idx - sqs_idx), 200)
+            self.assertEqual(verify.verify_diagram(out), [])
+
+    def test_system_boundary_bundles_high_fanin_external_edges_and_renders_scenario_flows(self):
+        verify = load_module("verify_ascii", VERIFY_SCRIPT)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            repo = Path(tmpdir)
+            _write_files(
+                repo,
+                {
+                    "api/app.py": "SQL = 'SELECT * FROM orders'\n",
+                    "billing/app.py": "SQL = 'SELECT * FROM orders'\n",
+                    "worker/app.py": "SQL = 'SELECT * FROM orders'\n",
+                    "db/schema.sql": "CREATE TABLE orders (id INT PRIMARY KEY);\n",
+                },
+            )
+            _git(repo, "init", "-b", "main")
+            _git(repo, "add", ".")
+            _git(repo, "commit", "-m", "init")
+            (repo / "worker/app.py").write_text("SQL = 'UPDATE orders SET id = 1'\n", encoding="utf-8")
+            _git(repo, "add", ".")
+            _git(repo, "commit", "-m", "update worker query")
+
+            model = {
+                "name": "Order System",
+                "root": {
+                    "id": "world",
+                    "kind": "world",
+                    "name": "Order System",
+                    "children": [
+                        {"id": "app", "kind": "client", "name": "Mobile App"},
+                        {
+                            "id": "sys",
+                            "kind": "system",
+                            "name": "Order Backend",
+                            "children": [
+                                {"id": "api", "kind": "container", "name": "Core API", "paths": ["api/**"]},
+                                {"id": "billing", "kind": "container", "name": "Billing", "paths": ["billing/**"]},
+                                {"id": "worker", "kind": "container", "name": "Worker", "paths": ["worker/**"]},
+                            ],
+                        },
+                        {"id": "db", "kind": "datastore", "tables": True, "name": "Primary DB", "paths": ["db/**"]},
+                        {
+                            "id": "outside",
+                            "kind": "outside",
+                            "name": "Outside",
+                            "children": [
+                                {"id": "sqs", "kind": "external", "name": "AWS SQS"},
+                            ],
+                        },
+                    ],
+                },
+                "links": [
+                    {"from": "app", "to": "api", "label": "HTTPS"},
+                    {"from": "api", "to": "billing", "label": "gRPC"},
+                    {"from": "api", "to": "sqs", "label": "SQS"},
+                    {"from": "worker", "to": "sqs", "label": "SQS"},
+                ],
+                "flows": [
+                    {
+                        "id": "checkout",
+                        "name": "Order Checkout",
+                        "summary": "주문 접수 후 비동기 정산 처리",
+                        "steps": [
+                            {"phase": "1. 주문 접수", "from": "app", "to": "api", "label": "HTTPS", "note": "주문 요청"},
+                            {"from": "api", "to": "billing", "label": "gRPC", "note": "금액 산정"},
+                            {"from": "api", "to": "sqs", "label": "SQS", "note": "정산 작업 발행"},
+                            {
+                                "phase": "2. 비동기 정산",
+                                "from": "worker",
+                                "to": "sqs",
+                                "label": "poll",
+                                "arrow": "left",
+                                "note": "정산 작업 수신",
+                            },
+                            {"from": "worker", "to": "db", "label": "SQL", "note": "주문 정산 상태 갱신"},
+                        ],
+                    }
+                ],
+            }
+            model_path = repo / "model.json"
+            model_path.write_text(json.dumps(model, ensure_ascii=False), encoding="utf-8")
+
+            # 1. Containers view bundles 3+ containers sharing Primary DB into "Order Backend --SQL--> Primary DB"
+            #    while keeping 2-container edge to AWS SQS specific ("Core API, Worker --SQS--> AWS SQS").
+            containers = subprocess.run(
+                [sys.executable, str(RENDER_SCRIPT), str(model_path), "--repo", str(repo), "--view", "containers"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(containers.returncode, 0, msg=containers.stderr)
+            self.assertIn("Order Backend --SQL--> Primary DB", containers.stdout)
+            self.assertIn("Core API, Worker --SQS--> AWS SQS", containers.stdout)
+            self.assertEqual(verify.verify_diagram(containers.stdout), [])
+
+            # 2. Flow view renders participants, phases, numbered steps, reverse poll arrow, and [CHANGED] tag on worker steps.
+            flow = subprocess.run(
+                [
+                    sys.executable,
+                    str(RENDER_SCRIPT),
+                    str(model_path),
+                    "--repo",
+                    str(repo),
+                    "--view",
+                    "flow",
+                    "--target",
+                    "checkout",
+                    "--commits",
+                    "1",
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(flow.returncode, 0, msg=flow.stderr)
+            self.assertIn("Flow: Order Checkout", flow.stdout)
+            self.assertIn("[1. 주문 접수]", flow.stdout)
+            self.assertIn("[2. 비동기 정산]", flow.stdout)
+            self.assertIn("<--poll--", flow.stdout)
+            self.assertIn("[CHANGED]", flow.stdout)
+            self.assertEqual(verify.verify_diagram(flow.stdout), [])
+
     def test_repo_grounded_drill_datastore_and_diff_overlay(self):
         verify = load_module("verify_ascii", VERIFY_SCRIPT)
         with tempfile.TemporaryDirectory() as tmpdir:

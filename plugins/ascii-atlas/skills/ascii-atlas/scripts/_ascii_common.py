@@ -11,6 +11,7 @@ import posixpath
 import re
 import subprocess
 import unicodedata
+import warnings
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Iterable, Sequence
@@ -21,6 +22,11 @@ SKIP_DIRS = frozenset(
         ".git",
         ".hg",
         ".svn",
+        ".claude",
+        ".cursor",
+        ".idea",
+        ".tmp",
+        ".worktrees",
         "node_modules",
         "dist",
         "build",
@@ -127,6 +133,7 @@ class TableInfo:
     pk: list[str] = field(default_factory=list)
     fks: list[tuple[str, str]] = field(default_factory=list)
     symbol: str = ""
+    lang: str = ""
 
 
 @dataclass(frozen=True)
@@ -390,7 +397,9 @@ def _extract_py_imports(rel_path: str, text: str, index: RepoIndex) -> tuple[lis
     rel_dir_parts = [p for p in posixpath.dirname(rel_path).split("/") if p]
 
     try:
-        tree = ast.parse(text)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", SyntaxWarning)
+            tree = ast.parse(text)
     except SyntaxError:
         tree = None
 
@@ -610,7 +619,7 @@ def extract_tables(rel_path: str, text: str) -> list[TableInfo]:
                 ref_match = SQL_REF_RE.search(line)
                 if ref_match:
                     fks.append((col, ref_match.group(1)))
-            tables.append(TableInfo(name=tname, file=rel_path, columns=columns, pk=pk, fks=fks))
+            tables.append(TableInfo(name=tname, file=rel_path, columns=columns, pk=pk, fks=fks, lang="sql"))
 
     if suffix == ".prisma":
         model_names = [m.group(1) for m in PRISMA_MODEL_RE.finditer(text)]
@@ -631,7 +640,7 @@ def extract_tables(rel_path: str, text: str) -> list[TableInfo]:
                     pk.append(col)
                 if ftype in model_set and "@relation" in line:
                     fks.append((col, ftype))
-            tables.append(TableInfo(name=mname, file=rel_path, columns=columns, pk=pk, fks=fks, symbol=mname))
+            tables.append(TableInfo(name=mname, file=rel_path, columns=columns, pk=pk, fks=fks, symbol=mname, lang="prisma"))
 
     if lang_of(rel_path) == "js" and any(k in text for k in ("pgTable(", "mysqlTable(", "sqliteTable(")):
         raw_drizzle: list[tuple[str, str, str]] = []
@@ -655,7 +664,7 @@ def extract_tables(rel_path: str, text: str) -> list[TableInfo]:
                 if ref_m:
                     target = sym_to_name.get(ref_m.group(1), ref_m.group(1))
                     fks.append((col, target))
-            tables.append(TableInfo(name=tname, file=rel_path, columns=columns, pk=pk, fks=fks, symbol=sym))
+            tables.append(TableInfo(name=tname, file=rel_path, columns=columns, pk=pk, fks=fks, symbol=sym, lang="js"))
 
     if lang_of(rel_path) == "jvm" and JPA_ENTITY_RE.search(text):
         cls_m = JPA_CLASS_RE.search(text)
@@ -663,7 +672,7 @@ def extract_tables(rel_path: str, text: str) -> list[TableInfo]:
             cls_name = cls_m.group(1)
             tbl_m = JPA_TABLE_RE.search(text)
             tname = tbl_m.group(1) if tbl_m else _snake_case(cls_name)
-            tables.append(TableInfo(name=tname, file=rel_path, symbol=cls_name))
+            tables.append(TableInfo(name=tname, file=rel_path, symbol=cls_name, lang="jvm"))
 
     return tables
 

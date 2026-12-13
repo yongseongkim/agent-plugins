@@ -35,7 +35,11 @@ python3 "$SKILL/scripts/render_ascii.py" /tmp/ascii-atlas/model.json \
 python3 "$SKILL/scripts/render_ascii.py" /tmp/ascii-atlas/model.json \
   --repo . --view drill --target server
 
-# 4. PR·커밋·워킹 트리 변경 오버레이 (변경 컨테이너 강조 + 자동 드릴다운)
+# 4. 상황별 실행 플로우 (핵심 유스케이스 호출 순서)
+python3 "$SKILL/scripts/render_ascii.py" /tmp/ascii-atlas/model.json \
+  --repo . --view flow --target checkout
+
+# 5. PR·커밋·워킹 트리 변경 오버레이 (변경 컨테이너 강조 + 자동 드릴다운)
 python3 "$SKILL/scripts/render_ascii.py" /tmp/ascii-atlas/model.json \
   --repo . --view diff --git-range main..HEAD
 ```
@@ -46,15 +50,25 @@ python3 "$SKILL/scripts/render_ascii.py" /tmp/ascii-atlas/model.json \
 
 ## 한 그림에 한 계층만 담는다
 
-- **Level 1 (컨테이너 지도)**: `Actors -> System(Containers · Datastores) -> Outside Services` 순으로 시스템 전체의 경계와 통신 프로토콜을 보여 준다.
-  한 단계에 상자는 3~8개 이내로 유지한다.
+- `ascii-user-flow` 스킬과 역할을 나눠 문서를 구성한다.
+  - **이 스킬 (`ascii-atlas`)**: 시스템의 정적 구조, 런타임 호출 경계, 컨테이너 내부 드릴다운, 커밋·PR 변경 위치를 그린다.
+  - **형제 스킬 (`ascii-user-flow`)**: 특정 사용자 시나리오, 비동기 큐·배치, 웹훅이 어떤 순서로 컴포넌트를 호출하는지 단계별 플로우(`--view flow`)를 그린다.
+  - 전체 구조도를 그린 뒤 "실제로 요청·결제·웹훅이 어떤 순서로 흐르는가"를 설명해야 하면 **`ascii-user-flow` 스킬을 호출**해 같은 `model.json`의 `"flows"`로 시나리오 플로우를 보완한다.
+- **호출 경계(런타임)를 기준으로 계층을 나눈다.**
+  - **상단 (`actor` · `client`)**: 시스템을 호출하는 사용자·모바일 앱·브라우저 SPA·CLI. 프런트엔드 코드가 같은 모노레포에 있더라도 별도 프로세스(브라우저)에서 HTTP/REST로 백엔드를 부르면 상단 `client` 계층으로 둔다(`paths`를 유지하면 diff 배지도 함께 표시된다).
+  - **중앙 (`system` 안의 `container`)**: 실제 배포·실행되는 애플리케이션 프로세스와 핵심 모듈 3~8개.
+  - **하단 (`datastore` · `outside`/`external`)**: 애플리케이션 프로세스 바깥에서 네트워크로 통신하는 관리형 DB·캐시·큐(`RDS`, `DynamoDB`, `Redis`, `SQS`)와 외부 SaaS·API.
+    임베디드 저장소이거나 저장소 소유 구조를 표현할 때만 `datastore`를 `system` 안에 둔다.
+- **Level 1 (컨테이너 지도)**: `Actors/Clients -> System(Containers) -> Datastores & Outside Services` 순으로 서비스 호출 경계와 프로토콜을 보여 준다.
+  3개 이상 내부 컨테이너가 공통으로 붙는 DB·큐 같은 인프라는 시스템 경계(`System --JPA/Tx--> Primary DB`)로 묶어 하단 게이트웨이 노이즈를 줄인다.
 - **Level 2 (드릴다운)**: 특정 컨테이너 내부의 기능 그룹 3~8개나 Datastore의 테이블·FK를 보여 주고, 바깥과의 연결은 입출력 게이트웨이로 묶어 표시한다.
-- **변경 오버레이 (Diff)**: PR이나 여러 커밋에 걸친 작업을 리뷰·설명할 때 `--view diff`로 변경이 시스템 어디에 놓이는지(`~ +A -D (Nf)`)와 추가·삭제된 간선(`[NEW]`, `[DEL]`)을 함께 보여 준다.
+- **상황별 플로우 (Flow)**: 핵심 유스케이스의 호출 순서를 보여 줄 때는 `ascii-user-flow` 스킬을 호출해 `--view flow`로 작성한다.
+- **변경 오버레이 (Diff)**: PR이나 여러 커밋에 걸친 작업을 리뷰·설명할 때 `--view diff`로 변경이 시스템 어디에 놓이는지(`~ +A -D (N files)`)와 추가·삭제된 간선(`[NEW]`, `[DEL]`)을 함께 보여 준다.
 - 문서별 배치 원칙을 지킨다.
-  - `README.md`: 프로젝트 소개 바로 아래에 Level 1 컨테이너 지도를 둔다.
+  - `README.md`: 프로젝트 소개 아래에 `ascii-atlas`로 Level 1 컨테이너 지도를 두고, 핵심 유스케이스 호출 순서가 중요하면 `ascii-user-flow`로 대표 플로우 1~3개를 이어서 둔다.
   - `AGENTS.md` · `CLAUDE.md`: 작업별로 진입점을 찾기 위한 컨테이너·그룹 지도나 README 그림 링크를 둔다.
   - 코드 주석: 코드만 읽어서는 드러나지 않는 프로세스 경계, 비동기 순서, 불변 제약만 작은 흐름도로 적는다.
-  - PR·리뷰 요약: 변경 범위(`--git-range`, `--commits`, `--uncommitted`)를 겹친 Diff 지도를 둔다.
+  - PR·리뷰 요약: 변경 범위(`--git-range`, `--commits`, `--uncommitted`)를 겹친 Diff 지도와 영향받은 시나리오 플로우(`[CHANGED]`)를 둔다.
 - 같은 그림을 여러 문서에 복사하지 않고 한 곳에 둔 뒤 다른 문서에서는 링크한다.
 
 ## 한글 폭과 정렬·보안 규칙을 기계로 검증한다

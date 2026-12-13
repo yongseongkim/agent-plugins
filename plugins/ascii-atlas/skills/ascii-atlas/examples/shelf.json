@@ -175,5 +175,19 @@
     { "from": "app/**", "to": "lib/**", "contains": "use server", "label": "actions" },
     { "from": "app/**", "to": "lib/**", "label": "calls" },
     { "from": "**", "to": "db/**", "label": "SQL" }
+  ],
+  "flows": [
+    {
+      "id": "borrow-book",
+      "name": "Borrow Book",
+      "summary": "회원의 도서 대여 요청부터 대출 기록 저장과 알림 발송까지",
+      "steps": [
+        { "phase": "1. 대여 요청", "from": "members", "to": "web", "label": "HTTPS", "note": "도서 대여 요청" },
+        { "from": "web", "to": "srv-loans", "label": "actions", "note": "대여 한도와 기간 검증" },
+        { "from": "srv-loans", "to": "db", "label": "SQL", "note": "loans 테이블에 대출 기록 저장" },
+        { "phase": "2. 알림 발송", "from": "srv-loans", "to": "srv-notify", "label": "triggers", "note": "반납 예정 알림 등록" },
+        { "from": "srv-notify", "to": "ext-email", "label": "API", "note": "회원에게 안내 이메일 발송" }
+      ]
+    }
   ]
 }

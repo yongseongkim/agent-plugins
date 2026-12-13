@@ -90,7 +90,8 @@ class NodeDelta:
             prefix = "-"
         else:
             prefix = "~"
-        return f"{prefix} +{self.added} -{self.removed} ({self.files}f)"
+        unit = "file" if self.files == 1 else "files"
+        return f"{prefix} +{self.added} -{self.removed} ({self.files} {unit})"
 
 
 @dataclass(frozen=True)
@@ -111,6 +112,25 @@ class DisplayEdge:
     delta: str = ""  # "", "NEW", "DEL"
 
 
+@dataclass(frozen=True)
+class FlowStep:
+    src: str
+    dst: str
+    label: str = ""
+    note: str = ""
+    phase: str = ""
+    arrow: str = "right"  # "right", "left", "both"
+    changed: bool = False
+
+
+@dataclass(frozen=True)
+class FlowSpec:
+    id: str
+    name: str
+    summary: str = ""
+    steps: list[FlowStep] = field(default_factory=list)
+
+
 @dataclass
 class GroundedAtlas:
     name: str
@@ -118,6 +138,7 @@ class GroundedAtlas:
     nodes: dict[str, ModelNode]
     edges: list[RawEdge]
     repo_grounded: bool
+    flows: list[FlowSpec] = field(default_factory=list)
     file_owner: dict[str, str] = field(default_factory=dict)
     unplaced_files: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
@@ -179,17 +200,32 @@ def _parse_tree(model: dict) -> tuple[str, dict[str, ModelNode], list[tuple[str,
     return root_id, nodes, leaf_rules
 
 
-def _references_table(text: str, tbl: TableInfo) -> bool:
-    """파일 경로 import 문자열 오탐을 피하면서 실제 SQL·ORM 테이블 참조만 판별한다."""
-    if tbl.symbol:
-        without_import_paths = re.sub(r"""(?:from\s+['"][^'"]+['"]|require\(['"][^'"]+['"]\))""", "", text)
-        return bool(re.search(rf"\b{re.escape(tbl.symbol)}\b", without_import_paths))
-    return bool(
-        re.search(
-            rf"(?i)\b(?:FROM|JOIN|INTO|UPDATE|DELETE\s+FROM)\s+[\"`\[]?{re.escape(tbl.name)}\b",
-            text,
+IMPORT_PATH_STRIP_RE = re.compile(r"""(?:from\s+['"][^'"]+['"]|require\(['"][^'"]+['"]\))""")
+IDENT_TOKEN_RE = re.compile(r"\b[A-Za-z_]\w*\b")
+
+
+def _build_table_matchers(
+    tables: Sequence[TableInfo],
+) -> tuple[dict[str, dict[str, list[TableInfo]]], re.Pattern[str] | None, dict[str, TableInfo]]:
+    """테이블 참조 탐지를 O(파일 × 테이블) 정규식 반복 대신 O(1) 심볼 인덱스와 단일 SQL 정규식으로 구성한다."""
+    by_lang: dict[str, dict[str, list[TableInfo]]] = {}
+    sql_by_lower: dict[str, TableInfo] = {}
+    for tbl in tables:
+        if tbl.symbol:
+            # Prisma 모델은 JS/TS 코드에서 참조되므로 js 버킷에 함께 색인한다.
+            target_lang = "js" if tbl.lang == "prisma" else (tbl.lang or lang_of(tbl.file) or "")
+            if target_lang:
+                by_lang.setdefault(target_lang, {}).setdefault(tbl.symbol, []).append(tbl)
+        else:
+            sql_by_lower[tbl.name.lower()] = tbl
+
+    sql_re: re.Pattern[str] | None = None
+    if sql_by_lower:
+        alt = "|".join(re.escape(name) for name in sorted(sql_by_lower, key=len, reverse=True))
+        sql_re = re.compile(
+            rf"(?i)\b(?:FROM|JOIN|INTO|UPDATE|DELETE\s+FROM)\s+[\"`\[]?({alt})\b"
         )
-    )
+    return by_lang, sql_re, sql_by_lower
 
 
 def _label_for_files(
@@ -298,6 +334,15 @@ def build_atlas(
         elif all_tables:
             atlas.warnings.append(f"테이블 {len(all_tables)}개를 찾았지만 배치할 datastore 노드가 없다.")
 
+        # 테이블 참조 탐지 인덱스를 파일 루프 밖에서 한 번만 구성한다.
+        symbol_tables_by_lang: dict[str, dict[str, list[TableInfo]]] = {}
+        sql_table_re: re.Pattern[str] | None = None
+        sql_tables_by_lower: dict[str, TableInfo] = {}
+        if table_store is not None and table_store.detected_tables:
+            symbol_tables_by_lang, sql_table_re, sql_tables_by_lower = _build_table_matchers(
+                table_store.detected_tables
+            )
+
         # 파일별 import, 외부 서비스, DB 테이블 사용 간선을 수집한다.
         for rel, src_owner in atlas.file_owner.items():
             text = index.sources.get(rel, "")
@@ -320,14 +365,30 @@ def build_atlas(
                     atlas.used_externals.add(ext_id)
                     atlas.edges.append(RawEdge(src=src_owner, dst=ext_id, label=label))
 
-            if table_store is not None and table_store.detected_tables and src_owner != table_store.id:
-                for tbl in table_store.detected_tables:
-                    if tbl.file == rel:
-                        continue
-                    if _references_table(text, tbl):
+            if table_store is not None and src_owner != table_store.id:
+                matched_tables: list[TableInfo] = []
+                file_lang = lang_of(rel) or ""
+                sym_map = symbol_tables_by_lang.get(file_lang)
+                if sym_map:
+                    stripped = IMPORT_PATH_STRIP_RE.sub("", text) if file_lang == "js" else text
+                    tokens = set(IDENT_TOKEN_RE.findall(stripped))
+                    for hit_sym in tokens & sym_map.keys():
+                        matched_tables.extend(sym_map[hit_sym])
+                if sql_table_re is not None:
+                    for m in sql_table_re.finditer(text):
+                        tbl = sql_tables_by_lower.get(m.group(1).lower())
+                        if tbl is not None:
+                            matched_tables.append(tbl)
+                if matched_tables:
+                    linked_store = False
+                    for tbl in matched_tables:
+                        if tbl.file == rel:
+                            continue
                         atlas.table_users.setdefault(tbl.name, set()).add(src_owner)
-                        label = _label_for_files(rel, tbl.file, text, compiled_labels) or "SQL"
-                        atlas.edges.append(RawEdge(src=src_owner, dst=table_store.id, label=label))
+                        if not linked_store:
+                            label = _label_for_files(rel, tbl.file, text, compiled_labels) or "SQL"
+                            atlas.edges.append(RawEdge(src=src_owner, dst=table_store.id, label=label))
+                            linked_store = True
 
         # 빈 그룹·미사용 외부 서비스 경고를 모은다.
         owned_counts: dict[str, int] = {}
@@ -383,6 +444,33 @@ def build_atlas(
                         atlas.used_externals.add(sid)
                     if nodes[did].kind == "external":
                         atlas.used_externals.add(did)
+
+    # 상황별 플로우 정의 로드
+    for raw_flow in model.get("flows") or []:
+        fid = str(raw_flow.get("id") or "")
+        if not fid:
+            continue
+        steps: list[FlowStep] = []
+        for raw_step in raw_flow.get("steps") or []:
+            steps.append(
+                FlowStep(
+                    src=str(raw_step.get("from") or ""),
+                    dst=str(raw_step.get("to") or ""),
+                    label=str(raw_step.get("label") or ""),
+                    note=str(raw_step.get("note") or ""),
+                    phase=str(raw_step.get("phase") or ""),
+                    arrow=str(raw_step.get("arrow") or "right").lower(),
+                    changed=bool(raw_step.get("changed", False)),
+                )
+            )
+        atlas.flows.append(
+            FlowSpec(
+                id=fid,
+                name=str(raw_flow.get("name") or fid),
+                summary=str(raw_flow.get("summary") or ""),
+                steps=steps,
+            )
+        )
 
     return atlas
 
@@ -497,7 +585,7 @@ def rollup_edges(
         bucket = grouped[(vs, vt)]
         labels = bucket["labels"]  # type: ignore[assignment]
         deltas = bucket["deltas"]  # type: ignore[assignment]
-        label = ", ".join(labels[:2]) if labels else "calls"
+        label = ", ".join(sorted(labels)[:2]) if labels else "calls"
         delta = "NEW" if "NEW" in deltas else ("DEL" if "DEL" in deltas else "")
         result.append(
             DisplayEdge(
@@ -632,28 +720,56 @@ def _wrap_frame(
 
 
 def _format_edge_lines(edges: Sequence[DisplayEdge], max_line_width: int) -> list[str]:
-    """같은 (출발, 라벨, 변경상태) 간선을 묶어 읽기 쉬운 한 줄 표기로 만든다."""
-    grouped: dict[tuple[str, str, str], list[str]] = {}
-    order: list[tuple[str, str, str]] = []
+    """같은 라벨·변경 상태의 팬아웃(출발 공유)과 팬인(도착 공유) 간선을 묶어 줄 수를 줄인다."""
+    fanout: dict[tuple[str, str, str], list[str]] = {}
+    fanout_order: list[tuple[str, str, str]] = []
     for e in edges:
         key = (e.src_name, e.label, e.delta)
-        if key not in grouped:
-            grouped[key] = []
-            order.append(key)
-        if e.dst_name not in grouped[key]:
-            grouped[key].append(e.dst_name)
+        if key not in fanout:
+            fanout[key] = []
+            fanout_order.append(key)
+        if e.dst_name not in fanout[key]:
+            fanout[key].append(e.dst_name)
+
+    fanin: dict[tuple[tuple[str, ...], str, str], list[str]] = {}
+    fanin_order: list[tuple[tuple[str, ...], str, str]] = []
+    for src_name, label, delta in fanout_order:
+        dst_tuple = tuple(fanout[(src_name, label, delta)])
+        key = (dst_tuple, label, delta)
+        if key not in fanin:
+            fanin[key] = []
+            fanin_order.append(key)
+        if src_name not in fanin[key]:
+            fanin[key].append(src_name)
 
     lines: list[str] = []
-    for src_name, label, delta in order:
-        targets = grouped[(src_name, label, delta)]
+    for dst_tuple, label, delta in fanin_order:
+        sources = fanin[(dst_tuple, label, delta)]
         suffix = f"  [{delta}]" if delta else ""
         arrow = f"--{label}-->" if label else "-->"
-        combined = f"{src_name} {arrow} {', '.join(targets)}{suffix}"
+        dst_text = ", ".join(dst_tuple)
+        combined = f"{', '.join(sources)} {arrow} {dst_text}{suffix}"
         if display_width(combined) <= max_line_width:
             lines.append(combined)
-        else:
-            for dst_name in targets:
-                lines.append(truncate_width(f"{src_name} {arrow} {dst_name}{suffix}", max_line_width))
+            continue
+
+        # 한 줄에 다 담기지 않으면 출발 노드를 폭에 맞는 묶음으로 나눠 유지한다.
+        chunk: list[str] = []
+        for src_name in sources:
+            cand = chunk + [src_name]
+            cand_line = f"{', '.join(cand)} {arrow} {dst_text}{suffix}"
+            if chunk and display_width(cand_line) > max_line_width:
+                lines.append(truncate_width(f"{', '.join(chunk)} {arrow} {dst_text}{suffix}", max_line_width))
+                chunk = [src_name]
+            else:
+                chunk = cand
+        if chunk:
+            last_line = f"{', '.join(chunk)} {arrow} {dst_text}{suffix}"
+            if display_width(last_line) <= max_line_width or len(dst_tuple) == 1:
+                lines.append(truncate_width(last_line, max_line_width))
+            else:
+                for dst_name in dst_tuple:
+                    lines.append(truncate_width(f"{', '.join(chunk)} {arrow} {dst_name}{suffix}", max_line_width))
     return lines
 
 
@@ -698,17 +814,26 @@ def _render_gateway_strip(
     return out
 
 
-def _node_box_lines(atlas: GroundedAtlas, nid: str, *, show_file_count: bool = True) -> list[str]:
+def _node_box_lines(
+    atlas: GroundedAtlas,
+    nid: str,
+    *,
+    show_file_count: bool = True,
+    show_table_count: bool = True,
+) -> list[str]:
     node = atlas.nodes[nid]
     title = f"(DB) {node.name}" if node.kind == "datastore" else node.name
     delta = atlas.deltas.get(nid)
     if delta and delta.touched:
         # 변경된 상자만 2줄로 강조해 diff 뷰에서 변경 지점이 즉시 눈에 띄게 한다.
         return [title, delta.badge()]
-    if node.kind == "datastore" and node.detected_tables:
-        return [f"{title} ({len(node.detected_tables)} tbl)"]
+    if show_table_count and node.kind == "datastore" and node.detected_tables:
+        n_tbl = len(node.detected_tables)
+        unit = "table" if n_tbl == 1 else "tables"
+        return [f"{title} ({n_tbl} {unit})"]
     if show_file_count and atlas.repo_grounded and node.file_count > 0:
-        return [f"{title} ({node.file_count}f)"]
+        unit = "file" if node.file_count == 1 else "files"
+        return [f"{title} ({node.file_count} {unit})"]
     return [title]
 
 
@@ -725,20 +850,66 @@ def _render_legend(atlas: GroundedAtlas, node_ids: Sequence[str], max_width: int
     return lines
 
 
+def _bundle_system_boundary_edges(
+    edges: Sequence[DisplayEdge],
+    system_name: str,
+    *,
+    threshold: int = 3,
+) -> list[DisplayEdge]:
+    """내부 컨테이너 여러 개(기본 3개 이상)가 같은 외부 인프라로 나가는 간선을 시스템 경계 하나로 묶는다."""
+    by_dst: dict[str, list[DisplayEdge]] = {}
+    dst_order: list[str] = []
+    for e in edges:
+        if e.dst_id not in by_dst:
+            by_dst[e.dst_id] = []
+            dst_order.append(e.dst_id)
+        by_dst[e.dst_id].append(e)
+
+    bundled: list[DisplayEdge] = []
+    for dst_id in dst_order:
+        group = by_dst[dst_id]
+        distinct_srcs = {e.src_id for e in group}
+        if len(distinct_srcs) < threshold:
+            bundled.extend(group)
+            continue
+        labels: list[str] = []
+        deltas: set[str] = set()
+        for e in group:
+            for part in (p.strip() for p in e.label.split(",") if p.strip()):
+                if part not in labels:
+                    labels.append(part)
+            if e.delta:
+                deltas.add(e.delta)
+        merged_label = ", ".join(sorted(labels)[:2]) if labels else "calls"
+        merged_delta = "NEW" if "NEW" in deltas else ("DEL" if "DEL" in deltas else "")
+        bundled.append(
+            DisplayEdge(
+                src_id="__system__",
+                dst_id=dst_id,
+                src_name=system_name,
+                dst_name=group[0].dst_name,
+                label=merged_label,
+                delta=merged_delta,
+            )
+        )
+    return bundled
+
+
 def render_containers_view(
     atlas: GroundedAtlas,
     *,
     max_width: int = DEFAULT_MAX_WIDTH,
     unicode_box: bool = False,
     include_legend: bool = True,
+    bundle_external: bool = True,
 ) -> str:
     style = UNICODE_STYLE if unicode_box else ASCII_STYLE
     root = atlas.nodes[atlas.root_id]
 
-    actors = [cid for cid in root.children if atlas.nodes[cid].kind == "actor"]
+    actors = [cid for cid in root.children if atlas.nodes[cid].kind in ("actor", "client")]
     systems = [cid for cid in root.children if atlas.nodes[cid].kind == "system"]
 
-    # 외부 서비스 수집 (outside 그룹 하위 또는 직속 external)
+    # 하단 외부·인프라 계층 수집: outside 하위, 직속 external, 그리고 system 바깥에 배치한 관리형 datastore
     externals: list[str] = []
     for cid in root.children:
         cnode = atlas.nodes[cid]
@@ -746,20 +917,30 @@ def render_containers_view(
             externals.extend(cnode.children)
         elif cnode.kind == "external":
             externals.append(cid)
+        elif systems and cnode.kind == "datastore":
+            externals.append(cid)
     if atlas.repo_grounded:
-        active_externals = [eid for eid in externals if eid in atlas.used_externals]
+        active_externals = [
+            eid
+            for eid in externals
+            if atlas.nodes[eid].kind == "datastore"
+            or eid in atlas.used_externals
+            or not atlas.nodes[eid].detect
+        ]
         if active_externals:
             externals = active_externals
 
     # 시스템 컨테이너 수집 (system 노드가 없으면 world 직속 container/datastore 사용)
     if systems:
         primary_sys = atlas.nodes[systems[0]]
-        sys_title = f"System: {primary_sys.name}"
+        sys_name = primary_sys.name
+        sys_title = f"System: {sys_name}"
         raw_children = [cid for sid in systems for cid in atlas.nodes[sid].children]
     else:
-        sys_title = f"System: {atlas.name}"
+        sys_name = atlas.name
+        sys_title = f"System: {sys_name}"
         raw_children = [
-            cid for cid in root.children if atlas.nodes[cid].kind not in ("actor", "outside", "external")
+            cid for cid in root.children if atlas.nodes[cid].kind not in ("actor", "client", "outside", "external")
         ]
 
     quiet_nodes = [cid for cid in raw_children if atlas.nodes[cid].quiet]
@@ -776,6 +957,8 @@ def render_containers_view(
     actor_down = [e for e in edges if e.src_id in actor_set and e.dst_id in container_set]
     actor_up = [e for e in edges if e.src_id in container_set and e.dst_id in actor_set]
     ext_down = [e for e in edges if e.src_id in container_set and e.dst_id in ext_set]
+    if bundle_external:
+        ext_down = _bundle_system_boundary_edges(ext_down, sys_name)
     ext_up = [e for e in edges if e.src_id in ext_set and e.dst_id in container_set]
     internal_edges = [e for e in edges if e.src_id in container_set and e.dst_id in container_set]
 
@@ -787,7 +970,7 @@ def render_containers_view(
     emitted_internal: set[tuple[str, str]] = set()
     for idx, layer in enumerate(layers):
         boxes = [
-            _render_box(_node_box_lines(atlas, nid), min_width=14, max_width=min(28, inner_budget), style=style)
+            _render_box(_node_box_lines(atlas, nid), min_width=14, max_width=min(34, inner_budget), style=style)
             for nid in layer
         ]
         body_lines.extend(_layout_boxes(boxes, inner_budget))
@@ -814,11 +997,16 @@ def render_containers_view(
 
     footer_lines: list[str] = []
     if quiet_nodes:
-        quiet_desc = ", ".join(
-            f"{atlas.nodes[qid].name}" + (f" ({atlas.nodes[qid].paths[0]})" if atlas.nodes[qid].paths else "")
-            for qid in quiet_nodes
-        )
-        footer_lines.append(f"Quiet: {quiet_desc}")
+        parts: list[str] = []
+        for qid in quiet_nodes:
+            qnode = atlas.nodes[qid]
+            if len(qnode.paths) == 1:
+                parts.append(f"{qnode.name} ({qnode.paths[0]})")
+            elif len(qnode.paths) > 1:
+                parts.append(f"{qnode.name} ({len(qnode.paths)} paths)")
+            else:
+                parts.append(qnode.name)
+        footer_lines.append(f"Quiet: {', '.join(parts)}")
 
     # 프레임 폭을 본문과 게이트웨이에 맞게 타이트하면서도 여유 있게 맞춘다.
     needed_inner = max(
@@ -836,7 +1024,12 @@ def render_containers_view(
 
     if actors:
         actor_boxes = [
-            _render_box(_node_box_lines(atlas, aid, show_file_count=False), min_width=12, max_width=24, style=style)
+            _render_box(
+                _node_box_lines(atlas, aid, show_file_count=False),
+                min_width=12,
+                max_width=min(34, max_width - 4),
+                style=style,
+            )
             for aid in actors
         ]
         for line in _layout_boxes(actor_boxes, max_width - 2):
@@ -848,7 +1041,12 @@ def render_containers_view(
     if externals:
         out.extend(_render_gateway_strip(ext_down, ext_up, max_width=max_width, indent=6, style=style))
         ext_boxes = [
-            _render_box(_node_box_lines(atlas, eid, show_file_count=False), min_width=12, max_width=24, style=style)
+            _render_box(
+                _node_box_lines(atlas, eid, show_file_count=False),
+                min_width=12,
+                max_width=min(42, max_width - 4),
+                style=style,
+            )
             for eid in externals
         ]
         for line in _layout_boxes(ext_boxes, max_width - 2):
@@ -947,7 +1145,7 @@ def render_drill_view(
     for node in atlas.nodes.values():
         if node.id == target.id or node.id in child_set or target.id in _ancestors(atlas.nodes, node.id):
             continue
-        if node.kind in ("actor", "container", "datastore", "external"):
+        if node.kind in ("actor", "client", "container", "datastore", "external"):
             external_visible.add(node.id)
 
     visible = inside_set | external_visible
@@ -964,7 +1162,7 @@ def render_drill_view(
 
     for idx, layer in enumerate(layers):
         boxes = [
-            _render_box(_node_box_lines(atlas, nid), min_width=14, max_width=min(28, inner_budget), style=style)
+            _render_box(_node_box_lines(atlas, nid), min_width=14, max_width=min(34, inner_budget), style=style)
             for nid in layer
         ]
         body_lines.extend(_layout_boxes(boxes, inner_budget))
@@ -1015,12 +1213,131 @@ def render_drill_view(
     return "\n".join(line.rstrip() for line in out).rstrip() + "\n"
 
 
+def _format_flow_arrow(label: str, arrow_kind: str) -> str:
+    clean = label.strip()
+    if arrow_kind == "left":
+        return f"<--{clean}--" if clean else "<--"
+    if arrow_kind == "both":
+        return f"<-{clean}->" if clean else "<->"
+    return f"--{clean}-->" if clean else "-->"
+
+
+def _render_single_flow(
+    atlas: GroundedAtlas,
+    flow: FlowSpec,
+    *,
+    max_width: int = DEFAULT_MAX_WIDTH,
+    unicode_box: bool = False,
+) -> str:
+    style = UNICODE_STYLE if unicode_box else ASCII_STYLE
+    out: list[str] = [truncate_width(f"Flow: {flow.name}", max_width)]
+    if flow.summary:
+        out.append(truncate_width(f"  {flow.summary}", max_width))
+
+    # 참여자 순서를 단계 등장 순으로 수집한다.
+    participants: list[tuple[str, str]] = []
+    seen_p: set[str] = set()
+    for step in flow.steps:
+        for ref in (step.src, step.dst):
+            if not ref or ref in seen_p:
+                continue
+            seen_p.add(ref)
+            label = atlas.nodes[ref].name if ref in atlas.nodes else ref
+            participants.append((ref, label))
+
+    if participants:
+        out.append("")
+        p_boxes: list[list[str]] = []
+        for ref, label in participants:
+            if ref in atlas.nodes:
+                lines = _node_box_lines(atlas, ref, show_file_count=False, show_table_count=False)
+            else:
+                lines = [label]
+            p_boxes.append(_render_box(lines, min_width=10, max_width=min(34, max_width - 4), style=style))
+        for line in _layout_boxes(p_boxes, max_width - 2):
+            out.append(f"  {line}" if line else "")
+
+    if not flow.steps:
+        return "\n".join(out) + "\n"
+
+    resolved_rows: list[tuple[int, str, str, str, str, str, bool]] = []
+    for idx, step in enumerate(flow.steps, start=1):
+        src_name = atlas.nodes[step.src].name if step.src in atlas.nodes else step.src
+        dst_name = atlas.nodes[step.dst].name if step.dst in atlas.nodes else step.dst
+        arrow = _format_flow_arrow(step.label or "calls", step.arrow)
+        touched = step.changed or any(
+            ref in atlas.deltas and atlas.deltas[ref].touched for ref in (step.src, step.dst)
+        )
+        resolved_rows.append((idx, step.phase, src_name, arrow, dst_name, step.note, touched))
+
+    num_w = len(str(len(resolved_rows)))
+    src_w = min(20, max(display_width(r[2]) for r in resolved_rows))
+    arrow_w = min(14, max(display_width(r[3]) for r in resolved_rows))
+    dst_w = min(20, max(display_width(r[4]) for r in resolved_rows))
+
+    has_phases = any(r[1] for r in resolved_rows)
+    step_indent = "    " if has_phases else "  "
+
+    for idx, phase, src_name, arrow, dst_name, note, touched in resolved_rows:
+        if phase:
+            out.append("")
+            out.append(truncate_width(f"  [{phase}]", max_width))
+        elif idx == 1:
+            out.append("")
+
+        num_col = f"{idx:>{num_w}}."
+        src_col = pad_right(truncate_width(src_name, src_w), src_w)
+        arr_col = pad_right(truncate_width(arrow, arrow_w), arrow_w)
+        dst_col = pad_right(truncate_width(dst_name, dst_w), dst_w)
+        prefix = f"{step_indent}{num_col} {src_col} {arr_col} {dst_col}"
+        tag = " [CHANGED]" if touched else ""
+
+        if note:
+            full_line = f"{prefix} : {note}{tag}"
+            if display_width(full_line) <= max_width:
+                out.append(full_line.rstrip())
+            else:
+                # 한글 설명이 중간에 잘리지 않도록 호출 줄과 설명 줄을 분리한다.
+                out.append(truncate_width(f"{prefix}{tag}", max_width).rstrip())
+                out.append(truncate_width(f"{step_indent}{' ' * (num_w + 2)}: {note}", max_width).rstrip())
+        else:
+            out.append(truncate_width(f"{prefix}{tag}", max_width).rstrip())
+
+    return "\n".join(line.rstrip() for line in out).rstrip() + "\n"
+
+
+def render_flow_view(
+    atlas: GroundedAtlas,
+    target_id: str | None = None,
+    *,
+    max_width: int = DEFAULT_MAX_WIDTH,
+    unicode_box: bool = False,
+) -> str:
+    """모델의 상황별 플로우 하나(--target) 또는 전체를 렌더링한다."""
+    if not atlas.flows:
+        raise KeyError("모델에 'flows' 정의가 없다.")
+    if target_id:
+        selected = [f for f in atlas.flows if f.id == target_id]
+        if not selected:
+            avail = ", ".join(f.id for f in atlas.flows)
+            raise KeyError(f"플로우 '{target_id}'를 찾을 수 없다(가능한 ID: {avail}).")
+    else:
+        selected = atlas.flows
+
+    sections = [
+        _render_single_flow(atlas, flow, max_width=max_width, unicode_box=unicode_box).rstrip()
+        for flow in selected
+    ]
+    return "\n---\n".join(sections) + "\n"
+
+
 def render_diff_view(
     atlas: GroundedAtlas,
     *,
     max_width: int = DEFAULT_MAX_WIDTH,
     unicode_box: bool = False,
     include_legend: bool = True,
+    bundle_external: bool = True,
 ) -> str:
     """전체 컨테이너 변경 지도와 변경이 발생한 컨테이너의 드릴다운을 차례로 렌더링한다."""
     sections: list[str] = [
@@ -1029,13 +1346,14 @@ def render_diff_view(
             max_width=max_width,
             unicode_box=unicode_box,
             include_legend=include_legend,
+            bundle_external=bundle_external,
         ).rstrip()
     ]
 
     touched_containers = [
         node
         for node in atlas.nodes.values()
-        if node.kind == "container"
+        if node.kind in ("container", "client")
         and node.children
         and node.id in atlas.deltas
         and atlas.deltas[node.id].touched
@@ -1078,11 +1396,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("model", help="Atlas JSON 모델 파일 경로")
     parser.add_argument(
         "--view",
-        choices=("containers", "drill", "diff"),
+        choices=("containers", "drill", "flow", "diff"),
         default="containers",
         help="렌더링할 뷰(기본 containers)",
     )
-    parser.add_argument("--target", help="--view drill에서 확대할 컨테이너·저장소 ID")
+    parser.add_argument("--target", help="--view drill의 컨테이너·저장소 ID 또는 --view flow의 플로우 ID")
     parser.add_argument("--repo", help="실제 import·테이블·git 변경을 반영할 저장소 루트 경로")
     git_group = parser.add_mutually_exclusive_group()
     git_group.add_argument("--git-range", help="변경 오버레이에 쓸 git 범위(예: main..HEAD)")
@@ -1091,6 +1409,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-width", type=int, default=DEFAULT_MAX_WIDTH, help="최대 출력 폭(기본 88칸)")
     parser.add_argument("--unicode", action="store_true", help="ASCII(+-|) 대신 유니코드 상자 선(┌─│)을 사용한다.")
     parser.add_argument("--no-legend", action="store_true", help="하단 Legend 절을 생략한다.")
+    parser.add_argument(
+        "--no-bundle-external",
+        action="store_true",
+        help="containers 뷰에서 3개 이상 컨테이너가 공유하는 외부 인프라 간선을 시스템 이름으로 묶지 않고 모두 펼친다.",
+    )
     parser.add_argument("--summary", action="store_true", help="미배치 파일·경고 요약을 stderr에 출력한다.")
     return parser
 
@@ -1134,6 +1457,7 @@ def main(argv: list[str] | None = None) -> int:
                 max_width=args.max_width,
                 unicode_box=args.unicode,
                 include_legend=not args.no_legend,
+                bundle_external=not args.no_bundle_external,
             )
         elif args.view == "drill":
             output = render_drill_view(
@@ -1143,12 +1467,20 @@ def main(argv: list[str] | None = None) -> int:
                 unicode_box=args.unicode,
                 include_legend=not args.no_legend,
             )
+        elif args.view == "flow":
+            output = render_flow_view(
+                atlas,
+                args.target,
+                max_width=args.max_width,
+                unicode_box=args.unicode,
+            )
         else:
             output = render_diff_view(
                 atlas,
                 max_width=args.max_width,
                 unicode_box=args.unicode,
                 include_legend=not args.no_legend,
+                bundle_external=not args.no_bundle_external,
             )
     except KeyError as exc:
         print(str(exc), file=sys.stderr)

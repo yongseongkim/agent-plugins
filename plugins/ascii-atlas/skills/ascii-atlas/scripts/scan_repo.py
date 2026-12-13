@@ -45,11 +45,14 @@ def format_text_report(facts: dict) -> str:
         lines.append("  " + ", ".join(facts["env_keys"][:30]))
 
     if facts["tables"]:
-        lines.append("\nDatabase tables:")
-        for tbl in facts["tables"]:
+        total_tables = len(facts["tables"])
+        lines.append(f"\nDatabase tables ({total_tables}):")
+        for tbl in facts["tables"][:25]:
             fk_str = ", ".join(f"{col}->{ref}" for col, ref in tbl["fks"])
             suffix = f"  FK({fk_str})" if fk_str else ""
             lines.append(f"  {tbl['name']} ({tbl['file']}): {len(tbl['columns'])} cols{suffix}")
+        if total_tables > 25:
+            lines.append(f"  ... (+{total_tables - 25} more)")
 
     if facts["connections"]:
         lines.append("\nTop module connections (imports):")
