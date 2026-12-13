@@ -1,0 +1,179 @@
+{
+  "name": "Shelf",
+  "exclude": ["test/**", "**/*.test.ts", "scripts/**"],
+  "root": {
+    "id": "world",
+    "kind": "world",
+    "name": "Shelf",
+    "children": [
+      {
+        "id": "members",
+        "kind": "actor",
+        "name": "Members",
+        "summary": "도서를 빌리고 빌려주는 이웃 사용자"
+      },
+      {
+        "id": "staff",
+        "kind": "actor",
+        "name": "Staff",
+        "summary": "신고·환불을 처리하는 운영자"
+      },
+      {
+        "id": "shelf",
+        "kind": "system",
+        "name": "Shelf",
+        "summary": "이웃 간 도서 대여 서비스",
+        "children": [
+          {
+            "id": "web",
+            "kind": "container",
+            "name": "Website",
+            "summary": "사용자 검색·대여 웹 화면",
+            "children": [
+              {
+                "id": "web-browse",
+                "name": "Browse",
+                "summary": "검색·도서 상세·주변 서재",
+                "paths": ["app/page.tsx", "app/search/**", "app/books/**"]
+              },
+              {
+                "id": "web-loans",
+                "name": "Loans",
+                "summary": "대여 요청·수락·반납 화면",
+                "paths": ["app/loans/**"]
+              }
+            ]
+          },
+          {
+            "id": "admin",
+            "kind": "container",
+            "name": "Admin",
+            "summary": "운영자 신고·결제 관리 화면",
+            "children": [
+              {
+                "id": "admin-reports",
+                "name": "Reports",
+                "summary": "신고된 도서와 회원 검토",
+                "paths": ["app/admin/reports/**"]
+              },
+              {
+                "id": "admin-billing",
+                "name": "Billing",
+                "summary": "멤버십 환불과 정산",
+                "paths": ["app/admin/billing/**"]
+              }
+            ]
+          },
+          {
+            "id": "server",
+            "kind": "container",
+            "name": "Server",
+            "summary": "API, 대여 규칙, 알림 처리",
+            "children": [
+              {
+                "id": "srv-api",
+                "name": "API",
+                "summary": "웹·웹훅 진입 라우트",
+                "paths": ["app/api/**"]
+              },
+              {
+                "id": "srv-loans",
+                "name": "Loan rules",
+                "summary": "대여 한도와 기간 규칙",
+                "paths": ["lib/loans/**"]
+              },
+              {
+                "id": "srv-notify",
+                "name": "Notifications",
+                "summary": "반납 알림 이메일 발송",
+                "paths": ["lib/notify/**"]
+              }
+            ]
+          },
+          {
+            "id": "shared",
+            "quiet": true,
+            "name": "Shared helpers",
+            "summary": "날짜·금액·입력 검증 공용 유틸",
+            "paths": ["lib/*.ts"]
+          },
+          {
+            "id": "db",
+            "kind": "datastore",
+            "name": "Database",
+            "summary": "도서·회원·대여 Postgres 저장소",
+            "paths": ["db/**"],
+            "tables": [
+              {
+                "name": "members",
+                "pk": ["id"],
+                "columns": ["id", "email", "tier"]
+              },
+              {
+                "name": "books",
+                "pk": ["id"],
+                "columns": ["id", "owner_id", "title"],
+                "fks": [["owner_id", "members"]]
+              },
+              {
+                "name": "loans",
+                "pk": ["id"],
+                "columns": ["id", "book_id", "borrower_id", "due_at"],
+                "fks": [
+                  ["book_id", "books"],
+                  ["borrower_id", "members"]
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "outside",
+        "kind": "outside",
+        "name": "Outside services",
+        "summary": "결제·이메일·스케줄러 외부 연동",
+        "children": [
+          {
+            "id": "ext-stripe",
+            "kind": "external",
+            "name": "Stripe",
+            "summary": "멤버십 결제 처리",
+            "detect": { "packages": ["stripe"], "label": "API" }
+          },
+          {
+            "id": "ext-email",
+            "kind": "external",
+            "name": "Email",
+            "summary": "반납 알림과 로그인 링크 발송",
+            "detect": { "packages": ["resend"], "label": "API" }
+          },
+          {
+            "id": "ext-cron",
+            "kind": "external",
+            "name": "Scheduler",
+            "summary": "야간 반납 알림 배치 실행"
+          }
+        ]
+      }
+    ]
+  },
+  "links": [
+    { "from": "members", "to": "web", "label": "HTTPS" },
+    { "from": "staff", "to": "admin", "label": "HTTPS" },
+    { "from": "web", "to": "server", "label": "actions" },
+    { "from": "admin", "to": "server", "label": "calls" },
+    { "from": "srv-api", "to": "srv-loans", "label": "calls" },
+    { "from": "srv-loans", "to": "srv-notify", "label": "triggers" },
+    { "from": "srv-loans", "to": "db", "label": "SQL" },
+    { "from": "srv-api", "to": "ext-stripe", "label": "API" },
+    { "from": "srv-notify", "to": "ext-email", "label": "API" },
+    { "from": "ext-stripe", "to": "srv-api", "label": "webhook" },
+    { "from": "ext-cron", "to": "srv-api", "label": "nightly" }
+  ],
+  "labels": [
+    { "from": "app/**", "to": "lib/**", "contains": "use server", "label": "actions" },
+    { "from": "app/**", "to": "lib/**", "label": "calls" },
+    { "from": "**", "to": "db/**", "label": "SQL" }
+  ]
+}
