@@ -47,10 +47,12 @@ Record access failures.
 Use external transcription only when selected by the caller.
 
 Check the description and pinned or uploader comments for updated prompts, external links, deadlines, sponsorship or affiliate disclosures, and creator replies.
-Look for comments in existing metadata first; this command saves a separate copy with comments:
+Look for comments in existing metadata first.
+Fetch pinned and top comments first so busy channels finish quickly without downloading thousands of unrelated replies, and drop `max_comments` only when searching deeper viewer threads:
 
 ```sh
 yt-dlp --no-playlist --skip-download --write-info-json --write-comments \
+  --extractor-args "youtube:comment_sort=top;max_comments=30,all,10" \
   -o "$RUN/comments/%(id)s.%(ext)s" -- "$URL"
 ```
 
