@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""주석, 한국어 문구, Markdown 문서를 처음 편집할 때 edit-korean-dev-prose 스킬을 읽으라고 알리는 훅.
+"""주석, 한국어 문구, Markdown 문서를 처음 편집할 때 write-dev-docs 스킬을 읽으라고 알리는 훅.
 
 Antigravity(hooks.json)와 Claude Code(hooks/claude-hooks.json)가 함께 호출한다.
 Claude Code는 파일을 수정한 뒤 additionalContext로 알린다.
@@ -20,7 +20,7 @@ from typing import Any
 
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
-SKILL_SUFFIX = "skills/edit-korean-dev-prose/SKILL.md"
+SKILL_SUFFIX = "skills/write-dev-docs/SKILL.md"
 SKILL_PATH = PLUGIN_ROOT / SKILL_SUFFIX
 MARKDOWN_SUFFIXES = {".md", ".markdown", ".mdx"}
 
@@ -94,7 +94,7 @@ def marker_path_for(key: str) -> Path | None:
     if not key:
         return None
     safe_key = SAFE_KEY_PATTERN.sub("_", key)
-    return Path(tempfile.gettempdir()) / "korean-dev-prose-hook" / safe_key
+    return Path(tempfile.gettempdir()) / "write-dev-docs-hook" / safe_key
 
 
 def is_under_dir(file_path: str, directory: str) -> bool:

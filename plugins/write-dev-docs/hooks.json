@@ -1,12 +1,12 @@
 {
-  "remind-edit-korean-dev-prose": {
+  "remind-write-dev-docs": {
     "PreToolUse": [
       {
         "matcher": "write_file|edit_file",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 ./hooks/remind_prose_skill.py"
+            "command": "python3 ./hooks/remind_write_dev_docs.py"
           }
         ]
       }
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 ./hooks/remind_prose_skill.py"
+            "command": "python3 ./hooks/remind_write_dev_docs.py"
           }
         ]
       }

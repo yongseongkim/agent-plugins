@@ -2,10 +2,10 @@
   "name": "yongseong-plugins",
   "owner": { "name": "yongseongkim" },
   "metadata": {
-    "description": "한국어 개발 문서 교정, 영상 분석, 엔지니어링 원칙, 서비스 로고·앱 아이콘 제작, ASCII 시스템 구조도를 담은 개인 플러그인을 모았습니다."
+    "description": "개발 문서·주석 작성·교정, 영상 분석, 엔지니어링 원칙, 서비스 로고·앱 아이콘 제작, ASCII 시스템 구조도를 담은 개인 플러그인을 모았습니다."
   },
   "plugins": [
-    { "name": "korean-dev-prose", "source": "./plugins/korean-dev-prose" },
+    { "name": "write-dev-docs", "source": "./plugins/write-dev-docs" },
     { "name": "video-analysis", "source": "./plugins/video-analysis" },
     { "name": "engineering-principles", "source": "./plugins/engineering-principles" },
     { "name": "generate-icon", "source": "./plugins/generate-icon" },

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""ascii-system-diagram의 정본 가이드와 검증 스크립트를 korean-dev-prose 내부로 멱등 동기화한다.
+"""ascii-system-diagram의 정본 가이드와 검증 스크립트를 write-dev-docs 내부로 멱등 동기화한다.
 
-korean-dev-prose를 단독 설치한 환경에서도 ASCII 구조도 작성 기준과 자동 검증기를
+write-dev-docs를 단독 설치한 환경에서도 ASCII 구조도 작성 기준과 자동 검증기를
 그대로 쓸 수 있게 유지하면서, 두 플러그인을 함께 설치할 때 스킬 이름 충돌을 피한다.
 """
 from __future__ import annotations
@@ -19,11 +19,11 @@ ROOT = Path(__file__).resolve().parents[1]
 VENDOR_PAIRS: tuple[tuple[str, str], ...] = (
     (
         "plugins/ascii-system-diagram/skills/ascii-system-components/references/guide.md",
-        "plugins/korean-dev-prose/skills/edit-korean-dev-prose/references/ascii-diagram-guide.md",
+        "plugins/write-dev-docs/skills/write-dev-docs/references/ascii-diagram-guide.md",
     ),
     (
         "plugins/ascii-system-diagram/skills/ascii-system-components/scripts/verify_ascii.py",
-        "plugins/korean-dev-prose/skills/edit-korean-dev-prose/scripts/verify_ascii.py",
+        "plugins/write-dev-docs/skills/write-dev-docs/scripts/verify_ascii.py",
     ),
 )
 
@@ -62,7 +62,7 @@ def sync_all(*, root: Path = ROOT, check_only: bool = False) -> list[str]:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="ascii-system-diagram 정본 자산을 korean-dev-prose 벤더링 경로와 동기화한다."
+        description="ascii-system-diagram 정본 자산을 write-dev-docs 벤더링 경로와 동기화한다."
     )
     parser.add_argument(
         "--check",

@@ -2,10 +2,10 @@
   "name": "yongseong-plugins",
   "plugins": [
     {
-      "name": "korean-dev-prose",
+      "name": "write-dev-docs",
       "source": {
         "source": "local",
-        "path": "./plugins/korean-dev-prose"
+        "path": "./plugins/write-dev-docs"
       },
       "policy": {
         "installation": "AVAILABLE",

@@ -59,15 +59,15 @@ class CatalogTests(unittest.TestCase):
         self.assertTrue(legacy.is_symlink())
         self.assertEqual(legacy.resolve(strict=True), ROOT / "plugins/video-analysis/skills/video-analysis")
 
-    def test_korean_dev_prose_declares_antigravity_and_claude_hooks(self):
-        package = ROOT / "plugins/korean-dev-prose"
-        hook_script = package / "hooks/remind_prose_skill.py"
+    def test_write_dev_docs_declares_antigravity_and_claude_hooks(self):
+        package = ROOT / "plugins/write-dev-docs"
+        hook_script = package / "hooks/remind_write_dev_docs.py"
         self.assertTrue(hook_script.is_file())
         self.assertFalse((package / "hooks/hooks.json").exists())
 
         agy_hooks = read_json(package / "hooks.json")
-        self.assertIn("remind-edit-korean-dev-prose", agy_hooks)
-        spec = agy_hooks["remind-edit-korean-dev-prose"]
+        self.assertIn("remind-write-dev-docs", agy_hooks)
+        spec = agy_hooks["remind-write-dev-docs"]
         self.assertEqual([entry["matcher"] for entry in spec["PreToolUse"]], ["write_file|edit_file"])
         self.assertEqual([entry["matcher"] for entry in spec["PostToolUse"]], ["read_file"])
 
@@ -78,11 +78,11 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual([entry["matcher"] for entry in claude_hooks["SessionStart"]], ["clear|compact"])
         self.assertEqual([entry["matcher"] for entry in claude_hooks["PostToolUse"]], ["Edit|Write|MultiEdit"])
 
-    def test_korean_dev_prose_vendored_ascii_diagram_assets_stay_in_sync_and_standalone(self):
-        # 두 플러그인을 함께 설치할 때 스킬 이름 충돌이 생기지 않도록 korean-dev-prose는
+    def test_write_dev_docs_vendored_ascii_diagram_assets_stay_in_sync_and_standalone(self):
+        # 두 플러그인을 함께 설치할 때 스킬 이름 충돌이 생기지 않도록 write-dev-docs는
         # 별도 ascii-system-components·ascii-user-flow 스킬을 복제하지 않고 내부 references/scripts로만 벤더링한다.
-        self.assertFalse((ROOT / "plugins/korean-dev-prose/skills/ascii-system-components").exists())
-        self.assertFalse((ROOT / "plugins/korean-dev-prose/skills/ascii-user-flow").exists())
+        self.assertFalse((ROOT / "plugins/write-dev-docs/skills/ascii-system-components").exists())
+        self.assertFalse((ROOT / "plugins/write-dev-docs/skills/ascii-user-flow").exists())
         self.assertTrue((ROOT / "plugins/ascii-system-diagram/skills/ascii-system-components/SKILL.md").is_file())
         self.assertTrue((ROOT / "plugins/ascii-system-diagram/skills/ascii-user-flow/SKILL.md").is_file())
 
@@ -92,12 +92,12 @@ class CatalogTests(unittest.TestCase):
         spec.loader.exec_module(module)
         self.assertEqual(module.sync_all(root=ROOT, check_only=True), [])
 
-        # 단독 설치 환경을 모사하기 위해 korean-dev-prose 플러그인 폴더만 임시 경로로 복사해 실행한다.
+        # 단독 설치 환경을 모사하기 위해 write-dev-docs 플러그인 폴더만 임시 경로로 복사해 실행한다.
         with tempfile.TemporaryDirectory() as tmpdir:
-            isolated = Path(tmpdir) / "korean-dev-prose"
-            shutil.copytree(ROOT / "plugins/korean-dev-prose", isolated)
-            vendored_script = isolated / "skills/edit-korean-dev-prose/scripts/verify_ascii.py"
-            vendored_guide = isolated / "skills/edit-korean-dev-prose/references/ascii-diagram-guide.md"
+            isolated = Path(tmpdir) / "write-dev-docs"
+            shutil.copytree(ROOT / "plugins/write-dev-docs", isolated)
+            vendored_script = isolated / "skills/write-dev-docs/scripts/verify_ascii.py"
+            vendored_guide = isolated / "skills/write-dev-docs/references/ascii-diagram-guide.md"
             self.assertTrue(vendored_script.is_file())
             self.assertTrue(vendored_guide.is_file())
 
