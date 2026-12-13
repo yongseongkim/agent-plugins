@@ -2,7 +2,7 @@
 """ASCII 시스템 구조 다이어그램의 열 정렬, 한글 폭, 줄 폭, 화살표 범례, 시크릿 노출을 검사한다.
 
 Python 3.9 이상 표준 라이브러리만 사용하는 단독 스크립트이며,
-korean-dev-prose 플러그인의 벤더링 검증기로도 그대로 배포한다.
+write-dev-docs 플러그인의 벤더링 검증기로도 그대로 배포한다.
 """
 from __future__ import annotations
 

@@ -1,29 +1,31 @@
 # 플러그인 사용법
 
+이 저장소의 플러그인을 한 번만 참조하거나 도구에 설치·추가하는 절차를 안내합니다.
+
 ## 한 번만 참조할 때
 
 에이전트에 스킬의 `SKILL.md` 링크나 파일 경로를 주고 작업 범위를 알려 줍니다.
-예를 들어 [한국어 교정 지침](korean-dev-prose/skills/edit-korean-dev-prose/SKILL.md)과 함께 “이번 변경에서 추가한 주석을 다듬어줘”라고 요청합니다.
+예를 들어 [개발 문서·주석 지침](write-dev-docs/skills/write-dev-docs/SKILL.md)과 함께 “이번 변경에서 추가한 주석을 다듬어줘”라고 요청합니다.
 [영상 분석](video-analysis/README.md)처럼 스크립트를 실행하는 작업은 스킬 폴더 전체를 내려받습니다.
 
 ## 플러그인으로 설치할 때
 
 사용할 도구의 명령을 실행합니다.
-아래 예시는 주석 교정 플러그인을 설치합니다.
-다른 플러그인을 쓰려면 설치 명령에서 `korean-dev-prose`를 `video-analysis`, `engineering-principles`, `generate-icon`, `ascii-system-diagram`으로 바꿉니다.
+아래 예시는 개발 문서·주석 작성 플러그인(`write-dev-docs`)을 설치합니다.
+다른 플러그인을 쓰려면 설치 명령에서 `write-dev-docs`를 `video-analysis`, `engineering-principles`, `generate-icon`, `ascii-system-diagram`으로 바꿉니다.
 
 ### Codex
 
 ```sh
 codex plugin marketplace add yongseongkim/agent-plugins
-codex plugin add korean-dev-prose@yongseong-plugins
+codex plugin add write-dev-docs@yongseong-plugins
 ```
 
 ### Claude Code
 
 ```sh
 claude plugin marketplace add yongseongkim/agent-plugins
-claude plugin install korean-dev-prose@yongseong-plugins
+claude plugin install write-dev-docs@yongseong-plugins
 ```
 
 ### Antigravity CLI
@@ -31,13 +33,13 @@ claude plugin install korean-dev-prose@yongseong-plugins
 ```sh
 git clone https://github.com/yongseongkim/agent-plugins.git
 cd agent-plugins
-agy plugin install ./plugins/korean-dev-prose
+agy plugin install ./plugins/write-dev-docs
 ```
 
 ## 영상 분석 스킬만 설치할 때
 
 기존 경로인 `skills/video-analysis`는 [현재 스킬 폴더](video-analysis/skills/video-analysis/)를 가리키는 심볼릭 링크입니다.
-이 저장소의 루트에서 Python 3.9 이상으로 실행합니다.
+저장소 루트에서 Python 3.9 이상으로 `install.py`를 실행해 `video-analysis` 스킬만 설치합니다.
 여러 프로젝트에서 쓸 때는 사용자 계정에 설치합니다.
 
 ```sh
@@ -74,6 +76,6 @@ python3 install.py --project /path/to/project
    함께 배포할 스크립트와 참고 자료는 해당 스킬 폴더에 둡니다.
 3. [Codex 목록](../.agents/plugins/marketplace.json)과 [Claude Code 목록](../.claude-plugin/marketplace.json)에 플러그인을 등록합니다.
 4. `agy plugin validate --strict ./plugins/<플러그인 이름>`과 `claude plugin validate .claude-plugin/marketplace.json`으로 구성을 확인합니다.
-5. `python3 -m unittest discover -s tests -v`로 플러그인 목록, 스킬 설치, 영상 분석을 검증합니다.
+5. `python3 -m unittest discover -s tests -v`로 플러그인 목록, 훅, 스킬 설치, 아이콘·다이어그램·영상 분석 테스트를 실행합니다.
    FFmpeg가 있으면 추출한 프레임의 재생 시각도 검사합니다.
    스킬의 YAML 메타데이터까지 검사하려면 PyYAML이 있는 환경에서 실행하거나 `uv run --with PyYAML python -m unittest discover -s tests -v`를 씁니다.

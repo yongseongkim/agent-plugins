@@ -8,12 +8,12 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN_ROOT = ROOT / "plugins/korean-dev-prose"
-HOOK_SCRIPT = PLUGIN_ROOT / "hooks/remind_prose_skill.py"
-SKILL_PATH = (PLUGIN_ROOT / "skills/edit-korean-dev-prose/SKILL.md").resolve()
+PLUGIN_ROOT = ROOT / "plugins/write-dev-docs"
+HOOK_SCRIPT = PLUGIN_ROOT / "hooks/remind_write_dev_docs.py"
+SKILL_PATH = (PLUGIN_ROOT / "skills/write-dev-docs/SKILL.md").resolve()
 
 
-class KoreanDevProseHookTests(unittest.TestCase):
+class WriteDevDocsHookTests(unittest.TestCase):
     def run_hook(self, payload, tmpdir):
         env = os.environ.copy()
         env["TMPDIR"] = tmpdir

@@ -43,7 +43,7 @@ Legend:
 | --- | --- |
 | [ascii-system-components 스킬](skills/ascii-system-components/SKILL.md) | 저장소 사실 스캔 → 의미 그룹핑 → 호출 경계 기준 컨테이너·드릴다운·Diff 렌더링 → 검증 절차 (`ascii-user-flow`와 상호 참조) |
 | [ascii-user-flow 스킬](skills/ascii-user-flow/SKILL.md) | 사용자 시나리오·API 요청·비동기 큐·배치·웹훅의 단계별 호출 순서(`--view flow`)와 변경 영향 단계(`[CHANGED]`) 작성 절차 (`ascii-system-components`와 상호 참조) |
-| [작성 가이드](skills/ascii-system-components/references/guide.md) | 문서별 배치 기준, 호출 경계 우선 원칙, 조용한 허브, 상황별 플로우, 변경 오버레이, 한글 2칸 폭 규칙 (`korean-dev-prose`에도 벤더링) |
+| [작성 가이드](skills/ascii-system-components/references/guide.md) | 문서별 배치 기준, 호출 경계 우선 원칙, 조용한 허브, 상황별 플로우, 변경 오버레이, 한글 2칸 폭 규칙 (`write-dev-docs`에도 벤더링) |
 | [모델 스키마](skills/ascii-system-components/references/model-schema.md) | `render_ascii.py`가 읽는 JSON/JSONC 모델(`client`·외부 `datastore`·`flows`) 형식과 CLI 옵션 |
 | [Atlas 참고 문서](skills/ascii-system-components/references/atlas-reference.md) | Robi Möller의 글과 `papapitufo/atlas`에서 참고한 시각화 원칙과 이 플러그인에서의 ASCII 적용 방식 |
 | [shelf.json 예시](skills/ascii-system-components/examples/shelf.json) | 바로 실행해 볼 수 있는 도서 대여 서비스 예시 모델(컨테이너·테이블·플로우 포함) |

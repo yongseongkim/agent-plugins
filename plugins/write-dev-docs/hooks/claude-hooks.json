@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/remind_prose_skill.py\""
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/remind_write_dev_docs.py\""
           }
         ]
       }
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/remind_prose_skill.py\""
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/remind_write_dev_docs.py\""
           }
         ]
       }
