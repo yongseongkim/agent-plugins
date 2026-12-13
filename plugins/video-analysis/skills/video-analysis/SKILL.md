@@ -29,7 +29,7 @@ Compare it with the media duration and inspect gaps when the answer depends on s
 
 Before synthesizing, record source context and a continuous chronological fact log from `00:00` to the end of the video so reviewers can check for omissions or errors.
 
-- Record the title, duration, and key notes from the description and pinned or uploader comments (updated prompts, external links, deadlines, sponsorship or affiliate disclosures).
+- Start with the title, duration, and relevant findings from the description and pinned or uploader comments.
 - Split the timeline on changes in topic or action and weight detail by the title, description, chapters, and user question:
   - Collapse low-relevance segments (intros, sponsor reads, channel plugs, banter, outros) to one line with the time range, role, and source, such as `[00:00–00:42] Intro and sponsor read (captions)`.
   - For core segments (cataloged items, demonstrations, UI parameters, prompts, numbers, or claims relevant to the question), record what was said and shown with source tags (`captions`, `whisper`, `OCR`, `frame`) and mark unresolved visual checks.
@@ -38,7 +38,9 @@ Before synthesizing, record source context and a continuous chronological fact l
 
 ## Inspect frames when the answer depends on the image
 
-If the tracks answer the question, cite them. For ambiguous text, conflicting numbers, unspoken action, or visual checks marked during timeline logging, name the question and choose the relevant times. Do not rely on captions alone for:
+If the tracks answer the question, cite them.
+For ambiguous text, conflicting numbers, unspoken action, or visual checks marked during timeline logging, name the question and choose the relevant times.
+Do not rely on captions alone for:
 
 1. Model or version names, UI parameters, credits, playback speeds, or font names.
 2. Deictic cues ("as shown here", "select option 1", "set it like this").
@@ -46,14 +48,15 @@ If the tracks answer the question, cite them. For ambiguous text, conflicting nu
 4. On-screen prompt text, code blocks, comparison tables, or architecture slides.
 5. Suspected ASR garbling of proper nouns or truncated numbers.
 
-For catalog, montage, or silent videos, inspect in two stages. First detect scene cuts (`--scene-threshold 0.35`, sampling `+2–3s` into each clip) or spaced intervals (`--interval`) and tile frames into contact sheets for fast review:
+For catalog, montage, or silent videos, inspect in two stages.
+First tile sampled frames into contact sheets with `contact_sheet.py`: use `--scene-threshold 0.35` (default `--offset 2.5`, clamped to the clip midpoint for shorter clips) for cut-driven edits, or switch to `--interval` or chapter-based `--at` times for slide decks and screen recordings whose transitions stay below `0.35`.
 
 ```sh
 python3 "$SKILL/scripts/contact_sheet.py" "$VIDEO" --scene-threshold 0.35 \
   --offset 2.5 --cols 2 --rows 5 --out "$RUN/visual"
 ```
 
-Then extract source-resolution frames, with optional normalized `--crop x,y,width,height`, only where small UI text, dense prompts, or fast changes need verification:
+Then extract source-resolution frames, with optional normalized `--crop x,y,width,height` (`0..1` from top-left, matching OCR `boundingBox`), only where small UI text, dense prompts, or fast changes need verification:
 
 ```sh
 python3 "$SKILL/scripts/inspect_frames.py" "$VIDEO" --at 378 380 382 \
@@ -64,24 +67,27 @@ Open the images with an image viewer. Compare adjacent frames for motion, sample
 
 ## Synthesize from facts
 
-Build the structured takeaways strictly from the verified timeline fact log, metadata, and comments.
+Build structured takeaways strictly from the verified timeline fact log, metadata, and comments.
 
 - Match the evidence to the claim. A shop sign establishes visibility. A visit or recommendation needs supporting action, speech, or creator commentary.
-- Enumerate cataloged items (techniques, compositions, steps, rules, options) individually as numbered entries (`1. Name (original label): explanation, visual example, [MM:SS]`) grouped under the video's categories rather than collapsing them into prose. Check the count against the title, chapters, or on-screen cards, and re-inspect missing windows on mismatch.
-- Keep source drift explicit when speech, on-screen UI, the description, and pinned comments disagree (such as spoken vs actual button labels, filming-time vs updated prompts, or prompts behind a pinned external link). Record both and attribute each source.
+- Enumerate cataloged items (techniques, compositions, steps, rules, options) individually as numbered entries (`1. Name (original label): explanation, visual example, [MM:SS]`) grouped under the video's categories rather than collapsing them into prose.
+  Check the count against the title, chapters, or on-screen cards, and re-inspect missing windows on mismatch.
+- Keep source drift explicit when speech, on-screen UI, the description, and pinned comments disagree (such as spoken vs actual button labels, filming-time vs updated prompts, or prompts behind a pinned external link).
+  Record both and attribute each source.
 - Separate direct demonstrations, inferences about another channel (with their evidence), skipped steps, and disclosed sponsorships, paid ads, or affiliate links.
-- Pair costs, credit counts, durations, and speeds with their plan, unit, and calculation context. Never fill in unverified numbers.
+- Pair costs, credit counts, durations, and speeds with their plan, unit, and calculation context.
+  Never fill in unverified numbers.
 
 ## Return and audit
 
 For a direct scene question, give the answer and cite the scene's playback time and link when available.
-For whole-video summaries without a caller-defined template, use the shared source context and salience-weighted timeline log followed by the matching profile (`catalog`, `workflow`, `teardown`, or `visual-breakdown`) in [profiles](references/profiles.md).
+For whole-video summaries without a caller-defined template, follow the shared opening sections and matching profile (`catalog`, `workflow`, `teardown`, or `visual-breakdown`) in [profiles](references/profiles.md).
 
-Before returning a Markdown summary, cross-check the synthesis against the timeline fact log for missed items or drifted numbers, then verify timestamp link math (`[MM:SS](...?t=SEC)` and `SEC <= duration`) and numbered list continuity:
+Before returning a Markdown summary, cross-check the synthesis against the timeline fact log for missed items or drifted numbers, then run `verify_markdown.py` to check `[MM:SS](...?t=SEC)` / `[H:MM:SS](...?t=SEC)` math, `SEC <= duration`, and numbered list continuity:
 
 ```sh
 python3 "$SKILL/scripts/verify_markdown.py" "$SUMMARY_MD" --metadata "$RUN/metadata.json"
-# Add --expected-count N for a declared 1..N catalog list.
+# Add --expected-count N for a declared 1..N catalog list, or pass --media "$VIDEO" / --duration SEC.
 ```
 
 For reuse, write `analysis.json` in a purpose-specific directory using the [example and field names](references/analysis.json). Each analysis references the shared timeline.

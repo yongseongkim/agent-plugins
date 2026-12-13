@@ -20,7 +20,8 @@ yt-dlp --no-playlist -f "bestvideo[height<=720]/best[height<=720]" \
   --write-info-json -o "$RUN/source/%(id)s.%(ext)s" --print after_move:filepath -- "$URL"
 ```
 
-Download manual and auto-generated captions to separate subdirectories so both tracks stay intact for silent-gap comparison:
+Download manual and auto-generated captions to separate subdirectories so both tracks stay intact for silent-gap comparison.
+Run subtitle and comment requests sequentially rather than in parallel bursts to avoid YouTube bot checks or HTTP 429.
 
 ```sh
 yt-dlp --no-playlist --skip-download --write-subs \

@@ -16,7 +16,7 @@ if str(SCRIPT_DIR) not in sys.path:
 import inspect_frames
 
 
-# 5x7 crisp bitmap font so timestamp headers render without libfreetype/drawtext or Pillow.
+# libfreetype(drawtext)이나 Pillow 없이 헤더 시각을 그리려고 5x7 비트맵 글꼴을 내장한다.
 FONT_5X7 = {
     "0": ("01110", "10001", "10011", "10101", "11001", "10001", "01110"),
     "1": ("00100", "01100", "00100", "00100", "00100", "00100", "01110"),
@@ -264,7 +264,7 @@ def _compute_tile_height(video_info, tile_width, tile_height):
             raise ValueError("tile_height must be at least 36 pixels")
         return _even_int(tile_height, minimum=36)
     ratio = video_info["height"] / max(1.0, video_info["displayWidth"])
-    # 세로 영상(9:16)에서 시트가 과도하게 길어지지 않도록 기본 높이는 타일 너비를 넘지 않게 제한한다.
+    # 세로 영상(9:16)에서 시트가 과도하게 길어지지 않도록 기본 높이를 타일 너비의 0.35~1배로 제한한다.
     clamped_ratio = min(1.0, max(0.35, ratio))
     return _even_int(tile_width * clamped_ratio, minimum=36)
 

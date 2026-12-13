@@ -286,7 +286,7 @@ def verify_markdown(text, duration=None, expected_count=None):
         if fence_char is not None:
             continue
 
-        # 1. Inspect timestamp links and standalone bracket timestamps outside inline code.
+        # 1. 인라인 코드 바깥의 타임스탬프 링크와 단독 대괄호 시각([MM:SS])을 검사한다.
         clean_line = mask_inline_code(raw_line)
         without_links = list(clean_line)
         for match in LINK_RE.finditer(clean_line):
@@ -339,7 +339,7 @@ def verify_markdown(text, duration=None, expected_count=None):
             if start_token is not None:
                 _check_timestamp_pair(line_no, start_token, end_token, duration, issues)
 
-        # 2. Track numbered list continuity by indentation level.
+        # 2. 들여쓰기 단계별로 번호 목록의 연속성을 추적한다.
         if not raw_line.strip():
             continue
         if HEADING_RE.match(raw_line) or HR_RE.match(raw_line):
@@ -454,7 +454,7 @@ def verify_markdown(text, duration=None, expected_count=None):
                 })
             continue
 
-        # Non-ordered, non-blank line: indented continuations and nested bullets keep the parent list open.
+        # 번호 목록이 아닌 비어 있지 않은 줄은 현재 목록보다 깊이 들여쓴 경우에만 상위 목록을 이어 간다.
         bullet = BULLET_ITEM_RE.match(raw_line)
         line_indent = expand_indent(bullet.group(1) if bullet else raw_line[: len(raw_line) - len(raw_line.lstrip(" \t"))])
         while len(list_stack) > 1 and list_stack[-1]["indent"] >= line_indent:
