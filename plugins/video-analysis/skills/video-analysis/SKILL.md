@@ -45,7 +45,7 @@ Do not rely on captions alone for:
 1. Model or version names, UI parameters, credits, playback speeds, or font names.
 2. Deictic cues ("as shown here", "select option 1", "set it like this").
 3. Music-only or sparse-speech segments carrying on-screen title cards or labels.
-4. On-screen prompt text, code blocks, comparison tables, or architecture slides.
+4. On-screen prompt text, code blocks, comparison tables, slides, or highlighted viewer comments, superchats, and lower-third cards carrying shop, product, or price details.
 5. Suspected ASR garbling of proper nouns or truncated numbers.
 
 For catalog, montage, or silent videos, inspect in two stages.
