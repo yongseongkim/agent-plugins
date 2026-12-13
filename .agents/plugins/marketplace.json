@@ -50,10 +50,10 @@
       "category": "Productivity"
     },
     {
-      "name": "ascii-atlas",
+      "name": "ascii-system-diagram",
       "source": {
         "source": "local",
-        "path": "./plugins/ascii-atlas"
+        "path": "./plugins/ascii-system-diagram"
       },
       "policy": {
         "installation": "AVAILABLE",

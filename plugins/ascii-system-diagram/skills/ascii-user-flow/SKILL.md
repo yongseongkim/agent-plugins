@@ -6,19 +6,19 @@ description: >-
   핵심 유스케이스의 호출 흐름과 변경 영향 단계([CHANGED])를 명확히 보여 줄 때 호출한다.
 ---
 
-# 상황별 사용자·서비스 호출 플로우 (ascii-user-flow)
+# 상황별 사용자·서비스 호출 플로우 (`ascii-user-flow`)
 
 정적 구조도만으로는 "특정 상황에서 어떤 컴포넌트가 어떤 순서로 호출되는가"가 드러나지 않는다.
 이 스킬은 핵심 유스케이스 하나씩을 떼어 내어 참여 컴포넌트, 호출 순서, 통신 프로토콜, 업무 의미를 번호 붙은 ASCII 플로우로 정리한다.
 
-## `ascii-atlas`와 함께 문서를 구성한다
+## `ascii-system-components`와 함께 문서를 구성한다
 
 - 두 스킬은 역할을 나눠 서로 호출한다.
-  - **전체 구조·호출 경계·드릴다운**: `ascii-atlas` 스킬 (`--view containers`, `--view drill`, `--view diff`)
+  - **전체 구조·호출 경계·드릴다운**: `ascii-system-components` 스킬 (`--view containers`, `--view drill`, `--view diff`)
   - **상황별 호출 순서·사용자 시나리오**: 이 스킬 `ascii-user-flow` (`--view flow`)
-- 문서에 시스템 전체 경계 그림이 아직 없거나 플로우에 등장하는 컴포넌트의 소속을 먼저 잡아야 하면 **`ascii-atlas` 스킬을 먼저 호출**해 Level 1 컨테이너 지도와 `model.json`을 만든다.
-- 반대로 `ascii-atlas`로 전체 지도를 그린 뒤 DB·큐·외부 API 호출이 여러 서비스에 겹쳐 동작 순서가 흐려 보이면 이 스킬로 핵심 시나리오 2~4개의 플로우를 이어서 추가한다.
-- 플로우의 특정 단계 내부 모듈을 더 파고들어야 하면 해당 컨테이너 ID로 `ascii-atlas`의 `--view drill`을 호출한다.
+- 문서에 시스템 전체 경계 그림이 아직 없거나 플로우에 등장하는 컴포넌트의 소속을 먼저 잡아야 하면 **`ascii-system-components` 스킬을 먼저 호출**해 Level 1 컨테이너 지도와 `model.json`을 만든다.
+- 반대로 `ascii-system-components`로 전체 지도를 그린 뒤 DB·큐·외부 API 호출이 여러 서비스에 겹쳐 동작 순서가 흐려 보이면 이 스킬로 핵심 시나리오 2~4개의 플로우를 이어서 추가한다.
+- 플로우의 특정 단계 내부 모듈을 더 파고들어야 하면 해당 컨테이너 ID로 `ascii-system-components`의 `--view drill`을 호출한다.
 
 ## 실제 코드에서 호출 순서를 확인해 시나리오를 고른다
 
@@ -34,23 +34,23 @@ description: >-
 
 ## 같은 `model.json`으로 렌더링하고 검증한다
 
-- 이 스킬은 같은 플러그인 안의 `ascii-atlas` 스크립트를 공유한다.
-  `$SKILL`을 이 스킬의 절대 경로로 두고 `../ascii-atlas/scripts/` 경로를 사용한다.
+- 이 스킬은 같은 플러그인 안의 `ascii-system-components` 스크립트를 공유한다.
+  `$SKILL`을 이 스킬의 절대 경로로 두고 `../ascii-system-components/scripts/` 경로를 사용한다.
 - `model.json`의 `"flows"` 배열에 시나리오를 정의한다.
   `from`과 `to`에는 `root`에 정의한 노드 ID(`apps`, `api-main`, `svc-dispatcher`, `db`, `ext-pg` 등)를 그대로 써서 구조도와 이름을 일치시킨다.
   큐 소비(pull)처럼 화살표가 왼쪽으로 향해야 자연스러우면 `"arrow": "left"`를 지정한다(`Dispatcher <--poll-- AWS SQS`).
 
 ```sh
 # 1. 특정 유스케이스 플로우 렌더링
-python3 "$SKILL/../ascii-atlas/scripts/render_ascii.py" /tmp/ascii-atlas/model.json \
+python3 "$SKILL/../ascii-system-components/scripts/render_ascii.py" /tmp/ascii-diagram/model.json \
   --repo . --view flow --target ride-dispatch
 
 # 2. 모델에 정의한 모든 플로우 일괄 렌더링
-python3 "$SKILL/../ascii-atlas/scripts/render_ascii.py" /tmp/ascii-atlas/model.json \
+python3 "$SKILL/../ascii-system-components/scripts/render_ascii.py" /tmp/ascii-diagram/model.json \
   --repo . --view flow
 
 # 3. PR·커밋 범위를 겹쳐 변경된 모듈을 지나는 단계에 [CHANGED] 자동 표시
-python3 "$SKILL/../ascii-atlas/scripts/render_ascii.py" /tmp/ascii-atlas/model.json \
+python3 "$SKILL/../ascii-system-components/scripts/render_ascii.py" /tmp/ascii-diagram/model.json \
   --repo . --view flow --target penalty-va --git-range main..HEAD
 ```
 
@@ -60,7 +60,7 @@ python3 "$SKILL/../ascii-atlas/scripts/render_ascii.py" /tmp/ascii-atlas/model.j
 - **문서나 PR에 넣기 전에 반드시 `verify_ascii.py --strict`로 검증한다.**
 
 ```sh
-python3 "$SKILL/../ascii-atlas/scripts/verify_ascii.py" --strict README.md docs/
+python3 "$SKILL/../ascii-system-components/scripts/verify_ascii.py" --strict README.md docs/
 ```
 
-- 상세 작성 기준과 스키마는 [ASCII 구조도 가이드](../ascii-atlas/references/guide.md)와 [모델 스키마](../ascii-atlas/references/model-schema.md)를 참고한다.
+- 상세 작성 기준과 스키마는 [ASCII 구조도 가이드](../ascii-system-components/references/guide.md)와 [모델 스키마](../ascii-system-components/references/model-schema.md)를 참고한다.

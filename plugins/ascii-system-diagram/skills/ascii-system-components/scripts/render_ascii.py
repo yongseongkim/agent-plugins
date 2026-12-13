@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Atlas 스타일 JSON 모델을 ASCII 시스템 구조 다이어그램으로 결정론적 렌더링한다.
+"""시스템 구조 JSON 모델을 ASCII 다이어그램으로 결정론적 렌더링한다.
 
 지원 뷰:
 - containers (Level 1): Actors -> System(컨테이너·저장소 계층) -> Outside Services
@@ -132,7 +132,7 @@ class FlowSpec:
 
 
 @dataclass
-class GroundedAtlas:
+class GroundedDiagram:
     name: str
     root_id: str
     nodes: dict[str, ModelNode]
@@ -255,17 +255,17 @@ def _resolve_link_targets(
     return matched
 
 
-def build_atlas(
+def build_diagram(
     model: dict,
     *,
     repo: Path | None = None,
     git_range: str | None = None,
     commits: int | None = None,
     uncommitted: bool = False,
-) -> GroundedAtlas:
+) -> GroundedDiagram:
     root_id, nodes, leaf_rules = _parse_tree(model)
     name = str(model.get("name") or nodes[root_id].name)
-    atlas = GroundedAtlas(name=name, root_id=root_id, nodes=nodes, edges=[], repo_grounded=repo is not None)
+    diagram = GroundedDiagram(name=name, root_id=root_id, nodes=nodes, edges=[], repo_grounded=repo is not None)
 
     compiled_labels: list[tuple[re.Pattern[str], re.Pattern[str], str | None, str]] = []
     for rule in model.get("labels") or []:
@@ -289,10 +289,10 @@ def build_atlas(
                     placed_owner = nid
                     break
             if placed_owner is not None:
-                atlas.file_owner[rel] = placed_owner
+                diagram.file_owner[rel] = placed_owner
                 nodes[placed_owner].file_count += 1
             else:
-                atlas.unplaced_files.append(rel)
+                diagram.unplaced_files.append(rel)
 
         # 파일 수를 조상 노드로 집계한다.
         def tally(nid: str) -> int:
@@ -318,7 +318,7 @@ def build_atlas(
 
         # DB 테이블 수집 (tables: true가 붙은 datastore에 배치한다).
         all_tables: list[TableInfo] = []
-        for rel in atlas.file_owner:
+        for rel in diagram.file_owner:
             text = index.sources.get(rel, "")
             if text:
                 all_tables.extend(extract_tables(rel, text))
@@ -332,7 +332,7 @@ def build_atlas(
                     seen_t[tbl.name] = tbl
             table_store.detected_tables = list(seen_t.values())
         elif all_tables:
-            atlas.warnings.append(f"테이블 {len(all_tables)}개를 찾았지만 배치할 datastore 노드가 없다.")
+            diagram.warnings.append(f"테이블 {len(all_tables)}개를 찾았지만 배치할 datastore 노드가 없다.")
 
         # 테이블 참조 탐지 인덱스를 파일 루프 밖에서 한 번만 구성한다.
         symbol_tables_by_lang: dict[str, dict[str, list[TableInfo]]] = {}
@@ -344,16 +344,16 @@ def build_atlas(
             )
 
         # 파일별 import, 외부 서비스, DB 테이블 사용 간선을 수집한다.
-        for rel, src_owner in atlas.file_owner.items():
+        for rel, src_owner in diagram.file_owner.items():
             text = index.sources.get(rel, "")
             if not text:
                 continue
             local_targets, ext_pkgs = extract_imports(rel, text, index)
             for target in local_targets:
-                dst_owner = atlas.file_owner.get(target)
+                dst_owner = diagram.file_owner.get(target)
                 if dst_owner and dst_owner != src_owner:
                     label = _label_for_files(rel, target, text, compiled_labels)
-                    atlas.edges.append(RawEdge(src=src_owner, dst=dst_owner, label=label))
+                    diagram.edges.append(RawEdge(src=src_owner, dst=dst_owner, label=label))
 
             for ext_id, pkg_res, host_re, text_re, label in ext_detectors:
                 hit = (
@@ -362,8 +362,8 @@ def build_atlas(
                     or (text_re is not None and bool(text_re.search(text)))
                 )
                 if hit:
-                    atlas.used_externals.add(ext_id)
-                    atlas.edges.append(RawEdge(src=src_owner, dst=ext_id, label=label))
+                    diagram.used_externals.add(ext_id)
+                    diagram.edges.append(RawEdge(src=src_owner, dst=ext_id, label=label))
 
             if table_store is not None and src_owner != table_store.id:
                 matched_tables: list[TableInfo] = []
@@ -384,22 +384,22 @@ def build_atlas(
                     for tbl in matched_tables:
                         if tbl.file == rel:
                             continue
-                        atlas.table_users.setdefault(tbl.name, set()).add(src_owner)
+                        diagram.table_users.setdefault(tbl.name, set()).add(src_owner)
                         if not linked_store:
                             label = _label_for_files(rel, tbl.file, text, compiled_labels) or "SQL"
-                            atlas.edges.append(RawEdge(src=src_owner, dst=table_store.id, label=label))
+                            diagram.edges.append(RawEdge(src=src_owner, dst=table_store.id, label=label))
                             linked_store = True
 
         # 빈 그룹·미사용 외부 서비스 경고를 모은다.
         owned_counts: dict[str, int] = {}
-        for owner in atlas.file_owner.values():
+        for owner in diagram.file_owner.values():
             owned_counts[owner] = owned_counts.get(owner, 0) + 1
         for nid, _ in leaf_rules:
             if owned_counts.get(nid, 0) == 0:
-                atlas.warnings.append(f"그룹 '{nid}'에 매칭된 파일이 없다.")
+                diagram.warnings.append(f"그룹 '{nid}'에 매칭된 파일이 없다.")
         for ext_id, _, _, _, _ in ext_detectors:
-            if ext_id not in atlas.used_externals:
-                atlas.warnings.append(f"외부 서비스 '{ext_id}'를 참조하는 코드가 없다.")
+            if ext_id not in diagram.used_externals:
+                diagram.warnings.append(f"외부 서비스 '{ext_id}'를 참조하는 코드가 없다.")
 
         # Git 변경 오버레이 계산
         if git_range or commits or uncommitted:
@@ -411,7 +411,7 @@ def build_atlas(
                 uncommitted=uncommitted,
             )
             if git_diff is not None:
-                _apply_git_diff(atlas, git_diff, leaf_rules, index, compiled_labels)
+                _apply_git_diff(diagram, git_diff, leaf_rules, index, compiled_labels)
 
     # 수동 tables 선언 지원(순수 모델 모드)
     for node in nodes.values():
@@ -434,16 +434,16 @@ def build_atlas(
         raw_to = str(link.get("to") or "")
         label = str(link.get("label") or "")
         delta = str(link.get("delta") or "").upper()
-        src_ids = _resolve_link_targets(raw_from, nodes, atlas.file_owner)
-        dst_ids = _resolve_link_targets(raw_to, nodes, atlas.file_owner)
+        src_ids = _resolve_link_targets(raw_from, nodes, diagram.file_owner)
+        dst_ids = _resolve_link_targets(raw_to, nodes, diagram.file_owner)
         for sid in src_ids:
             for did in dst_ids:
                 if sid != did:
-                    atlas.edges.append(RawEdge(src=sid, dst=did, label=label, delta=delta))
+                    diagram.edges.append(RawEdge(src=sid, dst=did, label=label, delta=delta))
                     if nodes[sid].kind == "external":
-                        atlas.used_externals.add(sid)
+                        diagram.used_externals.add(sid)
                     if nodes[did].kind == "external":
-                        atlas.used_externals.add(did)
+                        diagram.used_externals.add(did)
 
     # 상황별 플로우 정의 로드
     for raw_flow in model.get("flows") or []:
@@ -463,7 +463,7 @@ def build_atlas(
                     changed=bool(raw_step.get("changed", False)),
                 )
             )
-        atlas.flows.append(
+        diagram.flows.append(
             FlowSpec(
                 id=fid,
                 name=str(raw_flow.get("name") or fid),
@@ -472,21 +472,21 @@ def build_atlas(
             )
         )
 
-    return atlas
+    return diagram
 
 
 def _apply_git_diff(
-    atlas: GroundedAtlas,
+    diagram: GroundedDiagram,
     git_diff: GitDiffFacts,
     leaf_rules: list[tuple[str, list[re.Pattern[str]]]],
     index: RepoIndex,
     compiled_labels: list[tuple[re.Pattern[str], re.Pattern[str], str | None, str]],
 ) -> None:
-    atlas.diff_label = git_diff.label
+    diagram.diff_label = git_diff.label
 
     def owner_for_path(path: str) -> str | None:
-        if path in atlas.file_owner:
-            return atlas.file_owner[path]
+        if path in diagram.file_owner:
+            return diagram.file_owner[path]
         for nid, res in leaf_rules:
             if matches_any_glob(path, res):
                 return nid
@@ -495,17 +495,17 @@ def _apply_git_diff(
     def record_change(nid: str, ch: FileChange) -> None:
         cur: str | None = nid
         while cur is not None:
-            d = atlas.deltas.setdefault(cur, NodeDelta())
+            d = diagram.deltas.setdefault(cur, NodeDelta())
             d.files += 1
             d.added += ch.added
             d.removed += ch.removed
             d.statuses.add(ch.status)
-            cur = atlas.nodes[cur].parent
+            cur = diagram.nodes[cur].parent
 
     for ch in git_diff.files:
         owner = owner_for_path(ch.path) or (owner_for_path(ch.prev_path) if ch.prev_path else None)
         if owner is None:
-            atlas.off_map_changes += 1
+            diagram.off_map_changes += 1
         else:
             record_change(owner, ch)
 
@@ -514,14 +514,14 @@ def _apply_git_diff(
         d_owner = owner_for_path(dst_path)
         if s_owner and d_owner and s_owner != d_owner:
             label = _label_for_files(src_path, dst_path, index.sources.get(src_path, ""), compiled_labels)
-            atlas.edges.append(RawEdge(src=s_owner, dst=d_owner, label=label, delta="NEW"))
+            diagram.edges.append(RawEdge(src=s_owner, dst=d_owner, label=label, delta="NEW"))
 
     for src_path, dst_path in git_diff.removed_edges:
         s_owner = owner_for_path(src_path)
         d_owner = owner_for_path(dst_path)
         if s_owner and d_owner and s_owner != d_owner:
             label = _label_for_files(src_path, dst_path, "", compiled_labels)
-            atlas.edges.append(RawEdge(src=s_owner, dst=d_owner, label=label, delta="DEL"))
+            diagram.edges.append(RawEdge(src=s_owner, dst=d_owner, label=label, delta="DEL"))
 
 
 def _ancestors(nodes: dict[str, ModelNode], nid: str) -> list[str]:
@@ -550,7 +550,7 @@ def _lift_to_visible(nodes: dict[str, ModelNode], nid: str, visible: set[str]) -
 
 
 def rollup_edges(
-    atlas: GroundedAtlas,
+    diagram: GroundedDiagram,
     visible: set[str],
     *,
     allow_quiet_id: str | None = None,
@@ -559,13 +559,13 @@ def rollup_edges(
     grouped: dict[tuple[str, str], dict[str, object]] = {}
     order: list[tuple[str, str]] = []
 
-    for edge in atlas.edges:
-        if _is_under_quiet(atlas.nodes, edge.src, allow_id=allow_quiet_id):
+    for edge in diagram.edges:
+        if _is_under_quiet(diagram.nodes, edge.src, allow_id=allow_quiet_id):
             continue
-        if _is_under_quiet(atlas.nodes, edge.dst, allow_id=allow_quiet_id):
+        if _is_under_quiet(diagram.nodes, edge.dst, allow_id=allow_quiet_id):
             continue
-        vs = _lift_to_visible(atlas.nodes, edge.src, visible)
-        vt = _lift_to_visible(atlas.nodes, edge.dst, visible)
+        vs = _lift_to_visible(diagram.nodes, edge.src, visible)
+        vt = _lift_to_visible(diagram.nodes, edge.dst, visible)
         if not vs or not vt or vs == vt:
             continue
         key = (vs, vt)
@@ -591,8 +591,8 @@ def rollup_edges(
             DisplayEdge(
                 src_id=vs,
                 dst_id=vt,
-                src_name=atlas.nodes[vs].name,
-                dst_name=atlas.nodes[vt].name,
+                src_name=diagram.nodes[vs].name,
+                dst_name=diagram.nodes[vt].name,
                 label=label,
                 delta=delta,
             )
@@ -815,15 +815,15 @@ def _render_gateway_strip(
 
 
 def _node_box_lines(
-    atlas: GroundedAtlas,
+    diagram: GroundedDiagram,
     nid: str,
     *,
     show_file_count: bool = True,
     show_table_count: bool = True,
 ) -> list[str]:
-    node = atlas.nodes[nid]
+    node = diagram.nodes[nid]
     title = f"(DB) {node.name}" if node.kind == "datastore" else node.name
-    delta = atlas.deltas.get(nid)
+    delta = diagram.deltas.get(nid)
     if delta and delta.touched:
         # 변경된 상자만 2줄로 강조해 diff 뷰에서 변경 지점이 즉시 눈에 띄게 한다.
         return [title, delta.badge()]
@@ -831,14 +831,14 @@ def _node_box_lines(
         n_tbl = len(node.detected_tables)
         unit = "table" if n_tbl == 1 else "tables"
         return [f"{title} ({n_tbl} {unit})"]
-    if show_file_count and atlas.repo_grounded and node.file_count > 0:
+    if show_file_count and diagram.repo_grounded and node.file_count > 0:
         unit = "file" if node.file_count == 1 else "files"
         return [f"{title} ({node.file_count} {unit})"]
     return [title]
 
 
-def _render_legend(atlas: GroundedAtlas, node_ids: Sequence[str], max_width: int) -> list[str]:
-    items = [atlas.nodes[nid] for nid in node_ids if nid in atlas.nodes and atlas.nodes[nid].summary]
+def _render_legend(diagram: GroundedDiagram, node_ids: Sequence[str], max_width: int) -> list[str]:
+    items = [diagram.nodes[nid] for nid in node_ids if nid in diagram.nodes and diagram.nodes[nid].summary]
     if not items:
         return []
     name_w = min(20, max(display_width(n.name) for n in items))
@@ -896,7 +896,7 @@ def _bundle_system_boundary_edges(
 
 
 def render_containers_view(
-    atlas: GroundedAtlas,
+    diagram: GroundedDiagram,
     *,
     max_width: int = DEFAULT_MAX_WIDTH,
     unicode_box: bool = False,
@@ -904,51 +904,51 @@ def render_containers_view(
     bundle_external: bool = True,
 ) -> str:
     style = UNICODE_STYLE if unicode_box else ASCII_STYLE
-    root = atlas.nodes[atlas.root_id]
+    root = diagram.nodes[diagram.root_id]
 
-    actors = [cid for cid in root.children if atlas.nodes[cid].kind in ("actor", "client")]
-    systems = [cid for cid in root.children if atlas.nodes[cid].kind == "system"]
+    actors = [cid for cid in root.children if diagram.nodes[cid].kind in ("actor", "client")]
+    systems = [cid for cid in root.children if diagram.nodes[cid].kind == "system"]
 
     # 하단 외부·인프라 계층 수집: outside 하위, 직속 external, 그리고 system 바깥에 배치한 관리형 datastore
     externals: list[str] = []
     for cid in root.children:
-        cnode = atlas.nodes[cid]
+        cnode = diagram.nodes[cid]
         if cnode.kind == "outside":
             externals.extend(cnode.children)
         elif cnode.kind == "external":
             externals.append(cid)
         elif systems and cnode.kind == "datastore":
             externals.append(cid)
-    if atlas.repo_grounded:
+    if diagram.repo_grounded:
         active_externals = [
             eid
             for eid in externals
-            if atlas.nodes[eid].kind == "datastore"
-            or eid in atlas.used_externals
-            or not atlas.nodes[eid].detect
+            if diagram.nodes[eid].kind == "datastore"
+            or eid in diagram.used_externals
+            or not diagram.nodes[eid].detect
         ]
         if active_externals:
             externals = active_externals
 
     # 시스템 컨테이너 수집 (system 노드가 없으면 world 직속 container/datastore 사용)
     if systems:
-        primary_sys = atlas.nodes[systems[0]]
+        primary_sys = diagram.nodes[systems[0]]
         sys_name = primary_sys.name
         sys_title = f"System: {sys_name}"
-        raw_children = [cid for sid in systems for cid in atlas.nodes[sid].children]
+        raw_children = [cid for sid in systems for cid in diagram.nodes[sid].children]
     else:
-        sys_name = atlas.name
+        sys_name = diagram.name
         sys_title = f"System: {sys_name}"
         raw_children = [
-            cid for cid in root.children if atlas.nodes[cid].kind not in ("actor", "client", "outside", "external")
+            cid for cid in root.children if diagram.nodes[cid].kind not in ("actor", "client", "outside", "external")
         ]
 
-    quiet_nodes = [cid for cid in raw_children if atlas.nodes[cid].quiet]
-    containers = [cid for cid in raw_children if not atlas.nodes[cid].quiet]
-    datastore_ids = {cid for cid in containers if atlas.nodes[cid].kind == "datastore"}
+    quiet_nodes = [cid for cid in raw_children if diagram.nodes[cid].quiet]
+    containers = [cid for cid in raw_children if not diagram.nodes[cid].quiet]
+    datastore_ids = {cid for cid in containers if diagram.nodes[cid].kind == "datastore"}
 
     visible = set(actors) | set(containers) | set(externals)
-    edges = rollup_edges(atlas, visible)
+    edges = rollup_edges(diagram, visible)
 
     actor_set = set(actors)
     container_set = set(containers)
@@ -970,7 +970,7 @@ def render_containers_view(
     emitted_internal: set[tuple[str, str]] = set()
     for idx, layer in enumerate(layers):
         boxes = [
-            _render_box(_node_box_lines(atlas, nid), min_width=14, max_width=min(34, inner_budget), style=style)
+            _render_box(_node_box_lines(diagram, nid), min_width=14, max_width=min(34, inner_budget), style=style)
             for nid in layer
         ]
         body_lines.extend(_layout_boxes(boxes, inner_budget))
@@ -999,7 +999,7 @@ def render_containers_view(
     if quiet_nodes:
         parts: list[str] = []
         for qid in quiet_nodes:
-            qnode = atlas.nodes[qid]
+            qnode = diagram.nodes[qid]
             if len(qnode.paths) == 1:
                 parts.append(f"{qnode.name} ({qnode.paths[0]})")
             elif len(qnode.paths) > 1:
@@ -1017,15 +1017,15 @@ def render_containers_view(
     frame_width = min(max_width, max(44, needed_inner + 4))
 
     out: list[str] = []
-    if atlas.diff_label:
-        header = f"Diff: {atlas.diff_label}"
+    if diagram.diff_label:
+        header = f"Diff: {diagram.diff_label}"
         out.append(truncate_width(header, max_width))
         out.append("")
 
     if actors:
         actor_boxes = [
             _render_box(
-                _node_box_lines(atlas, aid, show_file_count=False),
+                _node_box_lines(diagram, aid, show_file_count=False),
                 min_width=12,
                 max_width=min(34, max_width - 4),
                 style=style,
@@ -1042,7 +1042,7 @@ def render_containers_view(
         out.extend(_render_gateway_strip(ext_down, ext_up, max_width=max_width, indent=6, style=style))
         ext_boxes = [
             _render_box(
-                _node_box_lines(atlas, eid, show_file_count=False),
+                _node_box_lines(diagram, eid, show_file_count=False),
                 min_width=12,
                 max_width=min(42, max_width - 4),
                 style=style,
@@ -1053,13 +1053,13 @@ def render_containers_view(
             out.append(f"  {line}" if line else "")
 
     if include_legend:
-        out.extend(_render_legend(atlas, [*actors, *containers, *quiet_nodes, *externals], max_width))
+        out.extend(_render_legend(diagram, [*actors, *containers, *quiet_nodes, *externals], max_width))
 
     return "\n".join(line.rstrip() for line in out).rstrip() + "\n"
 
 
 def _render_datastore_drill(
-    atlas: GroundedAtlas,
+    diagram: GroundedDiagram,
     target: ModelNode,
     *,
     max_width: int,
@@ -1093,11 +1093,11 @@ def _render_datastore_drill(
         for fk in fk_lines:
             body_lines.append(truncate_width(f"  {fk}", inner_budget))
 
-    if atlas.table_users:
+    if diagram.table_users:
         body_lines.append("")
         body_lines.append("Used by:")
-        for tname, owners in sorted(atlas.table_users.items()):
-            names = ", ".join(sorted(atlas.nodes[oid].name for oid in owners if oid in atlas.nodes))
+        for tname, owners in sorted(diagram.table_users.items()):
+            names = ", ".join(sorted(diagram.nodes[oid].name for oid in owners if oid in diagram.nodes))
             body_lines.append(truncate_width(f"  {names} --SQL--> {tname}", inner_budget))
 
     needed_inner = max([display_width(f"Datastore: {target.name}") + 2] + [display_width(l) + 2 for l in body_lines])
@@ -1105,35 +1105,35 @@ def _render_datastore_drill(
     out = _wrap_frame(f"Datastore: {target.name}", body_lines, frame_width=frame_width, style=style)
 
     if include_legend and target.summary:
-        out.extend(_render_legend(atlas, [target.id], max_width))
+        out.extend(_render_legend(diagram, [target.id], max_width))
 
     return "\n".join(line.rstrip() for line in out).rstrip() + "\n"
 
 
 def render_drill_view(
-    atlas: GroundedAtlas,
+    diagram: GroundedDiagram,
     target_id: str,
     *,
     max_width: int = DEFAULT_MAX_WIDTH,
     unicode_box: bool = False,
     include_legend: bool = True,
 ) -> str:
-    if target_id not in atlas.nodes:
+    if target_id not in diagram.nodes:
         raise KeyError(f"대상 노드 '{target_id}'를 모델에서 찾을 수 없다.")
     style = UNICODE_STYLE if unicode_box else ASCII_STYLE
-    target = atlas.nodes[target_id]
+    target = diagram.nodes[target_id]
 
     if target.kind == "datastore" and target.detected_tables:
         return _render_datastore_drill(
-            atlas,
+            diagram,
             target,
             max_width=max_width,
             style=style,
             include_legend=include_legend,
         )
 
-    child_ids = [cid for cid in target.children if not atlas.nodes[cid].quiet]
-    quiet_children = [cid for cid in target.children if atlas.nodes[cid].quiet]
+    child_ids = [cid for cid in target.children if not diagram.nodes[cid].quiet]
+    quiet_children = [cid for cid in target.children if diagram.nodes[cid].quiet]
     if not child_ids:
         child_ids = [target.id]
 
@@ -1142,27 +1142,27 @@ def render_drill_view(
     child_set = set(child_ids)
     inside_set = child_set | {target.id}
     external_visible: set[str] = set()
-    for node in atlas.nodes.values():
-        if node.id == target.id or node.id in child_set or target.id in _ancestors(atlas.nodes, node.id):
+    for node in diagram.nodes.values():
+        if node.id == target.id or node.id in child_set or target.id in _ancestors(diagram.nodes, node.id):
             continue
         if node.kind in ("actor", "client", "container", "datastore", "external"):
             external_visible.add(node.id)
 
     visible = inside_set | external_visible
-    edges = rollup_edges(atlas, visible, allow_quiet_id=target.id if target.quiet else None)
+    edges = rollup_edges(diagram, visible, allow_quiet_id=target.id if target.quiet else None)
 
     incoming = [e for e in edges if e.src_id in external_visible and e.dst_id in inside_set]
     outgoing = [e for e in edges if e.src_id in inside_set and e.dst_id in external_visible]
     internal = [e for e in edges if e.src_id in child_set and e.dst_id in child_set]
 
     inner_budget = max(36, max_width - 8)
-    layers = layer_nodes(child_ids, internal, {cid for cid in child_ids if atlas.nodes[cid].kind == "datastore"})
+    layers = layer_nodes(child_ids, internal, {cid for cid in child_ids if diagram.nodes[cid].kind == "datastore"})
     body_lines: list[str] = []
     emitted_internal: set[tuple[str, str]] = set()
 
     for idx, layer in enumerate(layers):
         boxes = [
-            _render_box(_node_box_lines(atlas, nid), min_width=14, max_width=min(34, inner_budget), style=style)
+            _render_box(_node_box_lines(diagram, nid), min_width=14, max_width=min(34, inner_budget), style=style)
             for nid in layer
         ]
         body_lines.extend(_layout_boxes(boxes, inner_budget))
@@ -1187,11 +1187,11 @@ def render_drill_view(
 
     footer_lines: list[str] = []
     if quiet_children:
-        footer_lines.append("Quiet: " + ", ".join(atlas.nodes[qid].name for qid in quiet_children))
+        footer_lines.append("Quiet: " + ", ".join(diagram.nodes[qid].name for qid in quiet_children))
 
     title = f"Container: {target.name}"
-    if target.id in atlas.deltas and atlas.deltas[target.id].touched:
-        title += f"  [{atlas.deltas[target.id].badge()}]"
+    if target.id in diagram.deltas and diagram.deltas[target.id].touched:
+        title += f"  [{diagram.deltas[target.id].badge()}]"
 
     needed_inner = max(
         [display_width(title) + 2]
@@ -1208,7 +1208,7 @@ def render_drill_view(
         out.extend(_render_gateway_strip(outgoing, [], max_width=max_width, indent=6, style=style))
 
     if include_legend:
-        out.extend(_render_legend(atlas, [*child_ids, *quiet_children], max_width))
+        out.extend(_render_legend(diagram, [*child_ids, *quiet_children], max_width))
 
     return "\n".join(line.rstrip() for line in out).rstrip() + "\n"
 
@@ -1223,7 +1223,7 @@ def _format_flow_arrow(label: str, arrow_kind: str) -> str:
 
 
 def _render_single_flow(
-    atlas: GroundedAtlas,
+    diagram: GroundedDiagram,
     flow: FlowSpec,
     *,
     max_width: int = DEFAULT_MAX_WIDTH,
@@ -1242,15 +1242,15 @@ def _render_single_flow(
             if not ref or ref in seen_p:
                 continue
             seen_p.add(ref)
-            label = atlas.nodes[ref].name if ref in atlas.nodes else ref
+            label = diagram.nodes[ref].name if ref in diagram.nodes else ref
             participants.append((ref, label))
 
     if participants:
         out.append("")
         p_boxes: list[list[str]] = []
         for ref, label in participants:
-            if ref in atlas.nodes:
-                lines = _node_box_lines(atlas, ref, show_file_count=False, show_table_count=False)
+            if ref in diagram.nodes:
+                lines = _node_box_lines(diagram, ref, show_file_count=False, show_table_count=False)
             else:
                 lines = [label]
             p_boxes.append(_render_box(lines, min_width=10, max_width=min(34, max_width - 4), style=style))
@@ -1262,11 +1262,11 @@ def _render_single_flow(
 
     resolved_rows: list[tuple[int, str, str, str, str, str, bool]] = []
     for idx, step in enumerate(flow.steps, start=1):
-        src_name = atlas.nodes[step.src].name if step.src in atlas.nodes else step.src
-        dst_name = atlas.nodes[step.dst].name if step.dst in atlas.nodes else step.dst
+        src_name = diagram.nodes[step.src].name if step.src in diagram.nodes else step.src
+        dst_name = diagram.nodes[step.dst].name if step.dst in diagram.nodes else step.dst
         arrow = _format_flow_arrow(step.label or "calls", step.arrow)
         touched = step.changed or any(
-            ref in atlas.deltas and atlas.deltas[ref].touched for ref in (step.src, step.dst)
+            ref in diagram.deltas and diagram.deltas[ref].touched for ref in (step.src, step.dst)
         )
         resolved_rows.append((idx, step.phase, src_name, arrow, dst_name, step.note, touched))
 
@@ -1307,32 +1307,32 @@ def _render_single_flow(
 
 
 def render_flow_view(
-    atlas: GroundedAtlas,
+    diagram: GroundedDiagram,
     target_id: str | None = None,
     *,
     max_width: int = DEFAULT_MAX_WIDTH,
     unicode_box: bool = False,
 ) -> str:
     """모델의 상황별 플로우 하나(--target) 또는 전체를 렌더링한다."""
-    if not atlas.flows:
+    if not diagram.flows:
         raise KeyError("모델에 'flows' 정의가 없다.")
     if target_id:
-        selected = [f for f in atlas.flows if f.id == target_id]
+        selected = [f for f in diagram.flows if f.id == target_id]
         if not selected:
-            avail = ", ".join(f.id for f in atlas.flows)
+            avail = ", ".join(f.id for f in diagram.flows)
             raise KeyError(f"플로우 '{target_id}'를 찾을 수 없다(가능한 ID: {avail}).")
     else:
-        selected = atlas.flows
+        selected = diagram.flows
 
     sections = [
-        _render_single_flow(atlas, flow, max_width=max_width, unicode_box=unicode_box).rstrip()
+        _render_single_flow(diagram, flow, max_width=max_width, unicode_box=unicode_box).rstrip()
         for flow in selected
     ]
     return "\n---\n".join(sections) + "\n"
 
 
 def render_diff_view(
-    atlas: GroundedAtlas,
+    diagram: GroundedDiagram,
     *,
     max_width: int = DEFAULT_MAX_WIDTH,
     unicode_box: bool = False,
@@ -1342,7 +1342,7 @@ def render_diff_view(
     """전체 컨테이너 변경 지도와 변경이 발생한 컨테이너의 드릴다운을 차례로 렌더링한다."""
     sections: list[str] = [
         render_containers_view(
-            atlas,
+            diagram,
             max_width=max_width,
             unicode_box=unicode_box,
             include_legend=include_legend,
@@ -1352,16 +1352,16 @@ def render_diff_view(
 
     touched_containers = [
         node
-        for node in atlas.nodes.values()
+        for node in diagram.nodes.values()
         if node.kind in ("container", "client")
         and node.children
-        and node.id in atlas.deltas
-        and atlas.deltas[node.id].touched
+        and node.id in diagram.deltas
+        and diagram.deltas[node.id].touched
     ]
     for container in touched_containers:
         sections.append(
             render_drill_view(
-                atlas,
+                diagram,
                 container.id,
                 max_width=max_width,
                 unicode_box=unicode_box,
@@ -1369,31 +1369,31 @@ def render_diff_view(
             ).rstrip()
         )
 
-    if atlas.off_map_changes:
-        sections[-1] += f"\n\nOff-map changes (tests/config/excluded): {atlas.off_map_changes} file(s)"
+    if diagram.off_map_changes:
+        sections[-1] += f"\n\nOff-map changes (tests/config/excluded): {diagram.off_map_changes} file(s)"
 
     return "\n---\n".join(sections) + "\n"
 
 
-def print_summary(atlas: GroundedAtlas) -> None:
+def print_summary(diagram: GroundedDiagram) -> None:
     print(
-        f"Atlas '{atlas.name}': placed={len(atlas.file_owner)}, unplaced={len(atlas.unplaced_files)}, "
-        f"raw_edges={len(atlas.edges)}",
+        f"Diagram '{diagram.name}': placed={len(diagram.file_owner)}, unplaced={len(diagram.unplaced_files)}, "
+        f"raw_edges={len(diagram.edges)}",
         file=sys.stderr,
     )
-    if atlas.unplaced_files:
-        preview = ", ".join(atlas.unplaced_files[:15])
-        more = f" (+{len(atlas.unplaced_files) - 15})" if len(atlas.unplaced_files) > 15 else ""
+    if diagram.unplaced_files:
+        preview = ", ".join(diagram.unplaced_files[:15])
+        more = f" (+{len(diagram.unplaced_files) - 15})" if len(diagram.unplaced_files) > 15 else ""
         print(f"  unplaced: {preview}{more}", file=sys.stderr)
-    for warn in atlas.warnings:
+    for warn in diagram.warnings:
         print(f"  warning: {warn}", file=sys.stderr)
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Atlas 스타일 JSON 모델을 ASCII 시스템 구조 다이어그램으로 렌더링한다."
+        description="시스템 구조 JSON 모델을 ASCII 다이어그램으로 렌더링한다."
     )
-    parser.add_argument("model", help="Atlas JSON 모델 파일 경로")
+    parser.add_argument("model", help="시스템 구조 JSON 모델 파일 경로")
     parser.add_argument(
         "--view",
         choices=("containers", "drill", "flow", "diff"),
@@ -1440,7 +1440,7 @@ def main(argv: list[str] | None = None) -> int:
         print("--view drill에는 --target <노드 ID>가 필요하다.", file=sys.stderr)
         return 2
 
-    atlas = build_atlas(
+    diagram = build_diagram(
         model,
         repo=repo_path,
         git_range=args.git_range,
@@ -1448,12 +1448,12 @@ def main(argv: list[str] | None = None) -> int:
         uncommitted=args.uncommitted,
     )
     if args.summary:
-        print_summary(atlas)
+        print_summary(diagram)
 
     try:
         if args.view == "containers":
             output = render_containers_view(
-                atlas,
+                diagram,
                 max_width=args.max_width,
                 unicode_box=args.unicode,
                 include_legend=not args.no_legend,
@@ -1461,7 +1461,7 @@ def main(argv: list[str] | None = None) -> int:
             )
         elif args.view == "drill":
             output = render_drill_view(
-                atlas,
+                diagram,
                 args.target,
                 max_width=args.max_width,
                 unicode_box=args.unicode,
@@ -1469,14 +1469,14 @@ def main(argv: list[str] | None = None) -> int:
             )
         elif args.view == "flow":
             output = render_flow_view(
-                atlas,
+                diagram,
                 args.target,
                 max_width=args.max_width,
                 unicode_box=args.unicode,
             )
         else:
             output = render_diff_view(
-                atlas,
+                diagram,
                 max_width=args.max_width,
                 unicode_box=args.unicode,
                 include_legend=not args.no_legend,

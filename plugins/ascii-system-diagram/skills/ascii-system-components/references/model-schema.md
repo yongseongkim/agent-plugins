@@ -1,7 +1,8 @@
-# Atlas ASCII 모델 스키마 (`model.json`)
+# 시스템 구조 모델 스키마 (`model.json`)
 
 `scripts/render_ascii.py`는 JSON과 JSONC(`//`, `/* */` 주석 및 후행 쉼표 허용) 모델을 읽는다.
-`papapitufo/atlas`의 `model.json` 개념(의미 트리 + `paths`/`detect`/`links`/`labels`/`quiet`/`tables`)을 ASCII 렌더링과 git 변경 오버레이에 맞춰 구성했다.
+의미 트리(`root`)와 팩트 연결 규칙(`paths`, `detect`, `links`, `labels`, `quiet`, `tables`, `flows`)을 선언하면 컨테이너 지도·드릴다운·사용자 플로우·git 변경 오버레이를 결정론적으로 렌더링한다.
+모델 설계 배경은 [Atlas 참고 문서](atlas-reference.md)를 본다.
 
 ## 최상위 필드
 
@@ -89,20 +90,20 @@
 python3 scripts/render_ascii.py examples/shelf.json --view containers
 
 # 저장소 팩트 결합 + 진단 요약 출력 (3개 이상 컨테이너 공통 외부 간선은 시스템 경계로 자동 번들링)
-python3 scripts/render_ascii.py .atlas/model.json --repo . --view containers --summary
+python3 scripts/render_ascii.py model.json --repo . --view containers --summary
 
 # 특정 컨테이너 또는 Datastore 드릴다운
-python3 scripts/render_ascii.py .atlas/model.json --repo . --view drill --target server
-python3 scripts/render_ascii.py .atlas/model.json --repo . --view drill --target db
+python3 scripts/render_ascii.py model.json --repo . --view drill --target server
+python3 scripts/render_ascii.py model.json --repo . --view drill --target db
 
 # 상황별 실행 플로우 (특정 ID 또는 전체, --git-range와 함께 쓰면 [CHANGED] 자동 표시)
 python3 scripts/render_ascii.py examples/shelf.json --view flow --target borrow-book
-python3 scripts/render_ascii.py .atlas/model.json --repo . --view flow --git-range main..HEAD
+python3 scripts/render_ascii.py model.json --repo . --view flow --git-range main..HEAD
 
 # Git 변경 오버레이 (PR 범위 / 최근 N커밋 / 워킹 트리)
-python3 scripts/render_ascii.py .atlas/model.json --repo . --view diff --git-range main..HEAD
-python3 scripts/render_ascii.py .atlas/model.json --repo . --view diff --commits 5
-python3 scripts/render_ascii.py .atlas/model.json --repo . --view diff --uncommitted
+python3 scripts/render_ascii.py model.json --repo . --view diff --git-range main..HEAD
+python3 scripts/render_ascii.py model.json --repo . --view diff --commits 5
+python3 scripts/render_ascii.py model.json --repo . --view diff --uncommitted
 
 # 유니코드 상자 선, 폭 조절, 범례 생략, 외부 간선 개별 펼치기
 python3 scripts/render_ascii.py examples/shelf.json --unicode --max-width 80 --no-legend --no-bundle-external

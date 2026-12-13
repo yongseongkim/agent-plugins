@@ -78,13 +78,13 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual([entry["matcher"] for entry in claude_hooks["SessionStart"]], ["clear|compact"])
         self.assertEqual([entry["matcher"] for entry in claude_hooks["PostToolUse"]], ["Edit|Write|MultiEdit"])
 
-    def test_korean_dev_prose_vendored_ascii_atlas_assets_stay_in_sync_and_standalone(self):
+    def test_korean_dev_prose_vendored_ascii_diagram_assets_stay_in_sync_and_standalone(self):
         # 두 플러그인을 함께 설치할 때 스킬 이름 충돌이 생기지 않도록 korean-dev-prose는
-        # 별도 ascii-atlas·ascii-user-flow 스킬을 복제하지 않고 내부 references/scripts로만 벤더링한다.
-        self.assertFalse((ROOT / "plugins/korean-dev-prose/skills/ascii-atlas").exists())
+        # 별도 ascii-system-components·ascii-user-flow 스킬을 복제하지 않고 내부 references/scripts로만 벤더링한다.
+        self.assertFalse((ROOT / "plugins/korean-dev-prose/skills/ascii-system-components").exists())
         self.assertFalse((ROOT / "plugins/korean-dev-prose/skills/ascii-user-flow").exists())
-        self.assertTrue((ROOT / "plugins/ascii-atlas/skills/ascii-atlas/SKILL.md").is_file())
-        self.assertTrue((ROOT / "plugins/ascii-atlas/skills/ascii-user-flow/SKILL.md").is_file())
+        self.assertTrue((ROOT / "plugins/ascii-system-diagram/skills/ascii-system-components/SKILL.md").is_file())
+        self.assertTrue((ROOT / "plugins/ascii-system-diagram/skills/ascii-user-flow/SKILL.md").is_file())
 
         sync_path = ROOT / "scripts/sync_vendored_assets.py"
         spec = importlib.util.spec_from_file_location("sync_vendored_assets", sync_path)
@@ -97,7 +97,7 @@ class CatalogTests(unittest.TestCase):
             isolated = Path(tmpdir) / "korean-dev-prose"
             shutil.copytree(ROOT / "plugins/korean-dev-prose", isolated)
             vendored_script = isolated / "skills/edit-korean-dev-prose/scripts/verify_ascii.py"
-            vendored_guide = isolated / "skills/edit-korean-dev-prose/references/ascii-atlas-guide.md"
+            vendored_guide = isolated / "skills/edit-korean-dev-prose/references/ascii-diagram-guide.md"
             self.assertTrue(vendored_script.is_file())
             self.assertTrue(vendored_guide.is_file())
 

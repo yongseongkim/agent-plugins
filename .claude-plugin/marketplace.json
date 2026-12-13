@@ -9,6 +9,6 @@
     { "name": "video-analysis", "source": "./plugins/video-analysis" },
     { "name": "engineering-principles", "source": "./plugins/engineering-principles" },
     { "name": "generate-icon", "source": "./plugins/generate-icon" },
-    { "name": "ascii-atlas", "source": "./plugins/ascii-atlas" }
+    { "name": "ascii-system-diagram", "source": "./plugins/ascii-system-diagram" }
   ]
 }

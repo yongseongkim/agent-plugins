@@ -8,7 +8,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPTS_DIR = ROOT / "plugins/ascii-atlas/skills/ascii-atlas/scripts"
+SCRIPTS_DIR = ROOT / "plugins/ascii-system-diagram/skills/ascii-system-components/scripts"
 VERIFY_SCRIPT = SCRIPTS_DIR / "verify_ascii.py"
 SCAN_SCRIPT = SCRIPTS_DIR / "scan_repo.py"
 RENDER_SCRIPT = SCRIPTS_DIR / "render_ascii.py"
@@ -710,7 +710,7 @@ class RenderAsciiTests(unittest.TestCase):
             _git(repo, "add", ".")
             _git(repo, "commit", "-m", "connect loans to notify")
 
-            model_path = repo / ".atlas/model.json"
+            model_path = repo / "model.json"
             model_path.parent.mkdir(parents=True, exist_ok=True)
             model_path.write_text(json.dumps(self._sample_model(), ensure_ascii=False), encoding="utf-8")
 

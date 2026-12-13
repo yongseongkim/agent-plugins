@@ -1,4 +1,4 @@
-"""ascii-atlas 스크립트(scan_repo.py, render_ascii.py)가 공유하는 사실 수집·폭 계산 유틸리티.
+"""ascii-system-components 스크립트(scan_repo.py, render_ascii.py)가 공유하는 사실 수집·폭 계산 유틸리티.
 
 Python 3.9 이상 표준 라이브러리만 사용한다.
 """
@@ -202,7 +202,7 @@ def truncate_width(text: str, max_width: int, suffix: str = "...") -> str:
 
 
 def glob_to_regex(pattern: str) -> re.Pattern[str]:
-    """Atlas 호환 POSIX glob(`**`, `*`, `?`)을 정규식으로 변환한다."""
+    """POSIX glob(`**`, `*`, `?`)을 정규식으로 변환한다."""
     normalized = pattern.strip()
     while normalized.startswith("./"):
         normalized = normalized[2:]
