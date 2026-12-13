@@ -13,14 +13,14 @@ yt-dlp --no-playlist --write-info-json \
   -o "$RUN/source/%(id)s.%(ext)s" --print after_move:filepath -- "$URL"
 ```
 
-When captions already cover speech and media is needed only for visual verification (contact sheets, OCR, or frame crops), prefer a lightweight video-only 720p stream to cut download size and time:
+When captions cover speech and media is needed only for visual checks, prefer a video-only 720p stream:
 
 ```sh
 yt-dlp --no-playlist -f "bestvideo[height<=720]/best[height<=720]" \
   --write-info-json -o "$RUN/source/%(id)s.%(ext)s" --print after_move:filepath -- "$URL"
 ```
 
-Download manual and auto-generated captions to separate subdirectories so both tracks stay intact when comparing active windows for silent gaps (for example, embedded demo or example clips omitted from manual subtitles):
+Download manual and auto-generated captions to separate subdirectories so both tracks stay intact for silent-gap comparison:
 
 ```sh
 yt-dlp --no-playlist --skip-download --write-subs \
@@ -33,7 +33,7 @@ yt-dlp --no-playlist --skip-download --write-auto-subs \
 
 Use the printed path for `VIDEO`. Copy or link the original `.info.json` to `$RUN/metadata.json` and, when a subtitle command succeeds, copy or link the primary track to `$RUN/captions.vtt` while keeping the auto track available for gap comparison. If captions fail or return HTTP 429, record the failure and continue with local Whisper speech transcription and Vision OCR. Read the description and chapters from metadata. For local files, assign a stable video ID. Record access failures. Use external transcription only when selected by the caller.
 
-Always check the video description and pinned/uploader comments for updated prompts, external links, deadlines, and sponsorship or affiliate disclosures, as well as viewer questions and creator replies. Check for comments in existing metadata first; this command saves a separate copy with comments:
+Check the description and pinned or uploader comments for updated prompts, external links, deadlines, sponsorship or affiliate disclosures, and creator replies. Look for comments in existing metadata first; this command saves a separate copy with comments:
 
 ```sh
 yt-dlp --no-playlist --skip-download --write-info-json --write-comments \
