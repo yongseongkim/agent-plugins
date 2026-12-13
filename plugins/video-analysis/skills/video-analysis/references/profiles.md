@@ -6,7 +6,7 @@ Answer in the user's language and preserve original labels, UI strings, and numb
 
 ## Shared opening sections
 
-1. Source context: title, duration, and findings from the description and pinned or uploader comments (links, updated prompts, deadlines, disclosures).
+1. Source context: title, duration, the video's actual scope (for example, a destination-draw teaser vs a full visit-and-rank episode), and findings from the description and pinned or uploader comments (links, updated prompts, deadlines, disclosures).
 2. Timeline fact log: continuous `00:00` to end-of-video breakdown weighted by the title, description, chapters, and user question.
    - Collapse low-relevance segments (intro, sponsor read, channel plug, banter, outro) to one line with the time range, role, and source (`[00:00–00:42] Intro and sponsor read (captions)`).
    - Record concrete speech, on-screen actions, UI values, and unresolved visual checks with source tags (`captions`, `whisper`, `OCR`, `frame`) for core segments.

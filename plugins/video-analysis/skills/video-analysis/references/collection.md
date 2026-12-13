@@ -34,10 +34,13 @@ yt-dlp --no-playlist --skip-download --write-auto-subs \
 
 Use the printed path for `VIDEO`. Copy or link the original `.info.json` to `$RUN/metadata.json` and, when a subtitle command succeeds, copy or link the primary track to `$RUN/captions.vtt` while keeping the auto track available for gap comparison. If captions fail or return HTTP 429, record the failure and continue with local Whisper speech transcription and Vision OCR. Read the description and chapters from metadata. For local files, assign a stable video ID. Record access failures. Use external transcription only when selected by the caller.
 
-Check the description and pinned or uploader comments for updated prompts, external links, deadlines, sponsorship or affiliate disclosures, and creator replies. Look for comments in existing metadata first; this command saves a separate copy with comments:
+Check the description and pinned or uploader comments for updated prompts, external links, deadlines, sponsorship or affiliate disclosures, and creator replies.
+Look for comments in existing metadata first.
+Fetch pinned and top comments first so busy channels finish quickly without downloading thousands of unrelated replies, and drop `max_comments` only when searching deeper viewer threads:
 
 ```sh
 yt-dlp --no-playlist --skip-download --write-info-json --write-comments \
+  --extractor-args "youtube:comment_sort=top;max_comments=30,all,10" \
   -o "$RUN/comments/%(id)s.%(ext)s" -- "$URL"
 ```
 
