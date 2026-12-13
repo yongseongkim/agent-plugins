@@ -5,7 +5,7 @@
 
 | 작업 | 처음 볼 곳 |
 | --- | --- |
-| 주석과 개발 문서의 교정 기준 변경 | [edit-korean-dev-prose/SKILL.md](plugins/korean-dev-prose/skills/edit-korean-dev-prose/SKILL.md) |
+| 주석과 개발 문서의 작성·교정 기준 변경 | [edit-korean-dev-prose/SKILL.md](plugins/korean-dev-prose/skills/edit-korean-dev-prose/SKILL.md), [문서 유형·구조 가이드](plugins/korean-dev-prose/skills/edit-korean-dev-prose/references/document-types.md) |
 | 주석·문서 편집 시 자동 안내 훅 변경 | [remind_prose_skill.py](plugins/korean-dev-prose/hooks/remind_prose_skill.py), [Antigravity 훅 설정](plugins/korean-dev-prose/hooks.json), [Claude Code 훅 설정](plugins/korean-dev-prose/hooks/claude-hooks.json), [테스트](tests/test_korean_dev_prose_hook.py) |
 | ASCII 시스템 컴포넌트 구조도·사용자 플로우 스캔·렌더링·검증 및 벤더링 동기화 변경 | [ascii-system-diagram/README.md](plugins/ascii-system-diagram/README.md), [ascii-system-components/SKILL.md](plugins/ascii-system-diagram/skills/ascii-system-components/SKILL.md), [ascii-user-flow/SKILL.md](plugins/ascii-system-diagram/skills/ascii-user-flow/SKILL.md), [작성 가이드](plugins/ascii-system-diagram/skills/ascii-system-components/references/guide.md), [스크립트](plugins/ascii-system-diagram/skills/ascii-system-components/scripts/), [벤더링 동기화](scripts/sync_vendored_assets.py), [테스트](tests/test_ascii_diagram.py) |
 | 엔지니어링 원칙 스킬(설계·TDD·디버깅·변경·검증·리뷰·하네스) 기준 변경 | [engineering-principles/README.md](plugins/engineering-principles/README.md)와 각 스킬의 `SKILL.md` |
