@@ -1,4 +1,4 @@
-# ASCII 시스템 구조도 (`ascii-system-diagram`)
+# ASCII 시스템 구조도
 
 코드베이스의 컴포넌트 구조, 런타임 호출 경계, 드릴다운, 상황별 사용자 플로우, 커밋·PR 변경 위치를 ASCII 다이어그램으로 스캔·렌더링·검증하는 플러그인입니다.
 설계 배경과 참고 자료는 [Atlas 참고 문서](skills/ascii-system-components/references/atlas-reference.md)에 정리했습니다.

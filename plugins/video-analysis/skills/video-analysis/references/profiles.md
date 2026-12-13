@@ -11,7 +11,9 @@ Answer in the user's language and preserve original labels, UI strings, and numb
    - Collapse low-relevance segments (intro, sponsor read, channel plug, banter, outro) to one line with the time range, role, and source (`[00:00–00:42] Intro and sponsor read (captions)`).
    - Record concrete speech, on-screen actions, UI values, and unresolved visual checks with source tags (`captions`, `whisper`, `OCR`, `frame`) for core segments.
 
-## catalog
+## Profiles by video structure
+
+### catalog
 
 For videos enumerating techniques, compositions, edits, or options (such as "37 camera movements" or "5 styles").
 
@@ -20,7 +22,7 @@ For videos enumerating techniques, compositions, edits, or options (such as "37 
 - Reconcile the item count against the title, chapters, on-screen cards, and timeline log; re-inspect missing windows on mismatch.
 - Pass `--expected-count N` to `verify_markdown.py`.
 
-## workflow
+### workflow
 
 For tutorials, builds, and production pipelines.
 
@@ -30,7 +32,7 @@ For tutorials, builds, and production pipelines.
 - Costs and timing: pair every price, credit count, duration, or speed with its plan, unit, and calculation context; mark unshown figures unverified.
 - Troubleshooting and omissions: note creator-addressed failure modes and skipped steps.
 
-## teardown
+### teardown
 
 For reverse-engineering, audits, and case studies.
 
@@ -39,7 +41,7 @@ For reverse-engineering, audits, and case studies.
 - Criteria and thresholds: enumerate rules, metrics, and decision thresholds with units and context.
 - Omissions, source drift, and disclosures: list unshown steps, attributed disagreements across sources, and paid ads, sponsorships, or affiliate links.
 
-## visual-breakdown
+### visual-breakdown
 
 For silent, music-driven, or cut-driven visual pieces.
 
