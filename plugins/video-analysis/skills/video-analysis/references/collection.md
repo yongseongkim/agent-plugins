@@ -40,7 +40,7 @@ yt-dlp --no-playlist --skip-download --write-auto-subs \
 
 Use the printed path for `VIDEO`.
 Copy or link the original `.info.json` to `$RUN/metadata.json` and, when a subtitle command succeeds, copy or link the primary track to `$RUN/captions.vtt` while keeping the auto track available for gap comparison.
-If captions fail, return HTTP 429, or are discarded because yt-dlp reports that they require a PO token, record the failure and continue with local Whisper speech transcription and Vision OCR (Optical Character Recognition).
+If captions fail, return HTTP 429, or are discarded because yt-dlp reports that they require a PO (Proof of Origin) token, record the failure and continue with local Whisper speech transcription and Vision OCR (Optical Character Recognition).
 Read the description and chapters from metadata.
 For local files, assign a stable video ID.
 Record access failures.
@@ -58,43 +58,47 @@ yt-dlp --no-playlist --skip-download --write-info-json --write-comments \
 
 Match replies to their parent comment and verify the author's channel against the uploader before attributing a comment or reply to the creator.
 
-## When downloads are blocked
+## Blocked downloads
 
-Record each failure and the workaround in the coverage notes.
+Use these workarounds when `yt-dlp` is missing or YouTube refuses its requests.
+Record each failure and its workaround in the summary's source context and in `coverage.gaps` of `analysis.json`.
 
-- When `yt-dlp` is not installed, run it through uv.
-  Quote the extra, because zsh expands an unquoted `[default]` as a glob.
+- `command not found: yt-dlp`: run yt-dlp through uv.
+  Quote the package name, because zsh reads an unquoted `[default]` as a glob and stops with `no matches found: yt-dlp[default]`.
 
   ```sh
   uvx --from 'yt-dlp[default]' yt-dlp --version
   ```
 
-- When yt-dlp fails with `CERTIFICATE_VERIFY_FAILED` but `curl` reaches the same site, a TLS-inspecting proxy is signing the traffic with a root certificate that Python does not trust.
-  Find the issuer with `curl -sv https://www.youtube.com -o /dev/null 2>&1 | grep issuer`.
-  On macOS, append that root from the System keychain to the system bundle and point yt-dlp at the result.
-  Export the same bundle as `SSL_CERT_FILE` and `REQUESTS_CA_BUNDLE` before downloading a Whisper model.
+- `CERTIFICATE_VERIFY_FAILED` from yt-dlp while `curl` reaches the same site: a TLS-inspecting proxy signs the traffic with a root certificate that Python does not trust.
+  Find the proxy's name in the issuer line of `curl -sv https://www.youtube.com -o /dev/null 2>&1 | grep issuer`.
+  On macOS, append that root certificate from the System keychain to the system bundle.
+  `security find-certificate -c` matches certificate names that contain the given text, so pass a distinctive word from the issuer line.
 
   ```sh
   BUNDLE="${TMPDIR:-/tmp}/ca-bundle.pem"
   { cat /etc/ssl/cert.pem
-    security find-certificate -a -c "<word from the issuer organization>" -p /Library/Keychains/System.keychain
+    security find-certificate -a -c "<word from the issuer line>" -p /Library/Keychains/System.keychain
   } > "$BUNDLE"
   SSL_CERT_FILE="$BUNDLE" yt-dlp --compat-options no-certifi ... -- "$URL"
   ```
 
-- When YouTube answers "Sign in to confirm you're not a bot", try the mobile web client.
-  It needs a JavaScript runtime to solve YouTube's challenges, so pass Node when Deno is not installed.
+  Keep `--compat-options no-certifi`: without it, `yt-dlp[default]` verifies against its bundled certifi store and ignores `SSL_CERT_FILE`.
+  The fix worked when `CERTIFICATE_VERIFY_FAILED` no longer appears.
+  The Whisper model download goes through the same proxy, so set `SSL_CERT_FILE` and `REQUESTS_CA_BUNDLE` to this bundle before the first `transcribe.py` run.
+- `Sign in to confirm you're not a bot`: request the video through the mobile web client.
+  That client needs a JavaScript runtime to solve YouTube's challenges, so pass Node when Deno is not installed.
 
   ```sh
   yt-dlp --extractor-args "youtube:player_client=mweb" --js-runtimes node \
     -o "$RUN/source/%(id)s.%(ext)s" --print after_move:filepath -- "$URL"
   ```
 
-  This client may offer only the 360p format with audio (`-f 18`) and no captions.
-  Record the resolution limit, transcribe speech with Whisper, and mark small on-screen text read from these frames as low-resolution evidence.
+  The mobile web client may return only format `18` (360p video with audio) and no caption tracks.
+  When it does, record the resolution limit, transcribe speech with Whisper, and mark small on-screen text read from these frames as low-resolution evidence.
   Use `--cookies-from-browser` only when the user agrees, because it sends their signed-in browser session.
-- Keep media, subtitle, and comment requests sequential and add `--sleep-requests 2`.
-  Treat an HTTP 429 warning for the watch page as a blocker only when the download itself fails.
+- `HTTP Error 429: Too Many Requests`: run media, subtitle, and comment commands one after another and add `--sleep-requests 2`.
+  When the warning names only the watch page and the download still finishes, continue.
 
 ## Speech and on-screen text
 
@@ -105,8 +109,9 @@ Set the language to match the speech.
 uv run --with mlx-whisper python "$SKILL/scripts/transcribe.py" "$VIDEO" "$RUN/asr.json" --language ko
 ```
 
-For long recordings, `--model mlx-community/whisper-large-v3-turbo` is a faster and slightly less accurate alternative to the default model.
-`asr.json` keeps the model name, so reviewers can see which one ran.
+`transcribe.py` uses `mlx-community/whisper-large-v3-mlx` unless `--model` names another model.
+When that model is too slow for the recording, pass `--model mlx-community/whisper-large-v3-turbo`, a smaller model that trades some accuracy for speed.
+`asr.json` stores the model name, so cite it with the transcript.
 Other Whisper implementations can supply `asr.json` with `start`, `end`, and `text` on each segment.
 Check for audio with `ffprobe -v error -select_streams a -show_entries stream=index "$VIDEO"`.
 Record missing audio or unavailable tools.
@@ -167,8 +172,9 @@ jq -c '.events | to_entries[] | select(.value.endSeconds >= 120 and .value.start
 ```
 
 To find where a name or number appears on screen, search the OCR events and open frames at the hits.
-OCR often drops or swaps decimal separators, so make separators optional.
+OCR can drop a decimal point (`1.94` read as `194`), so make separators optional in the pattern.
 Treat each hit as a candidate until a frame confirms it.
+This example finds `1.94`, with or without its separator, and `214 hours`.
 
 ```sh
 jq -c '.events | to_entries[] | select(.value.source == "ocr" and (.value.text | test("1[.,]?94|214 hours"; "i")))
