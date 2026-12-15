@@ -40,7 +40,7 @@ yt-dlp --no-playlist --skip-download --write-auto-subs \
 
 Use the printed path for `VIDEO`.
 Copy or link the original `.info.json` to `$RUN/metadata.json` and, when a subtitle command succeeds, copy or link the primary track to `$RUN/captions.vtt` while keeping the auto track available for gap comparison.
-If captions fail or return HTTP 429, record the failure and continue with local Whisper speech transcription and Vision OCR (Optical Character Recognition).
+If captions fail, return HTTP 429, or are discarded because yt-dlp reports that they require a PO token, record the failure and continue with local Whisper speech transcription and Vision OCR (Optical Character Recognition).
 Read the description and chapters from metadata.
 For local files, assign a stable video ID.
 Record access failures.
@@ -58,6 +58,44 @@ yt-dlp --no-playlist --skip-download --write-info-json --write-comments \
 
 Match replies to their parent comment and verify the author's channel against the uploader before attributing a comment or reply to the creator.
 
+## When downloads are blocked
+
+Record each failure and the workaround in the coverage notes.
+
+- When `yt-dlp` is not installed, run it through uv.
+  Quote the extra, because zsh expands an unquoted `[default]` as a glob.
+
+  ```sh
+  uvx --from 'yt-dlp[default]' yt-dlp --version
+  ```
+
+- When yt-dlp fails with `CERTIFICATE_VERIFY_FAILED` but `curl` reaches the same site, a TLS-inspecting proxy is signing the traffic with a root certificate that Python does not trust.
+  Find the issuer with `curl -sv https://www.youtube.com -o /dev/null 2>&1 | grep issuer`.
+  On macOS, append that root from the System keychain to the system bundle and point yt-dlp at the result.
+  Export the same bundle as `SSL_CERT_FILE` and `REQUESTS_CA_BUNDLE` before downloading a Whisper model.
+
+  ```sh
+  BUNDLE="${TMPDIR:-/tmp}/ca-bundle.pem"
+  { cat /etc/ssl/cert.pem
+    security find-certificate -a -c "<word from the issuer organization>" -p /Library/Keychains/System.keychain
+  } > "$BUNDLE"
+  SSL_CERT_FILE="$BUNDLE" yt-dlp --compat-options no-certifi ... -- "$URL"
+  ```
+
+- When YouTube answers "Sign in to confirm you're not a bot", try the mobile web client.
+  It needs a JavaScript runtime to solve YouTube's challenges, so pass Node when Deno is not installed.
+
+  ```sh
+  yt-dlp --extractor-args "youtube:player_client=mweb" --js-runtimes node \
+    -o "$RUN/source/%(id)s.%(ext)s" --print after_move:filepath -- "$URL"
+  ```
+
+  This client may offer only the 360p format with audio (`-f 18`) and no captions.
+  Record the resolution limit, transcribe speech with Whisper, and mark small on-screen text read from these frames as low-resolution evidence.
+  Use `--cookies-from-browser` only when the user agrees, because it sends their signed-in browser session.
+- Keep media, subtitle, and comment requests sequential and add `--sleep-requests 2`.
+  Treat an HTTP 429 warning for the watch page as a blocker only when the download itself fails.
+
 ## Speech and on-screen text
 
 On Apple Silicon, use local MLX Whisper for word timestamps.
@@ -67,6 +105,8 @@ Set the language to match the speech.
 uv run --with mlx-whisper python "$SKILL/scripts/transcribe.py" "$VIDEO" "$RUN/asr.json" --language ko
 ```
 
+For long recordings, `--model mlx-community/whisper-large-v3-turbo` is a faster and slightly less accurate alternative to the default model.
+`asr.json` keeps the model name, so reviewers can see which one ran.
 Other Whisper implementations can supply `asr.json` with `start`, `end`, and `text` on each segment.
 Check for audio with `ffprobe -v error -select_streams a -show_entries stream=index "$VIDEO"`.
 Record missing audio or unavailable tools.
@@ -124,4 +164,13 @@ This example includes captions already in progress at 120 seconds.
 ```sh
 jq -c '.events | to_entries[] | select(.value.endSeconds >= 120 and .value.startSeconds < 150)
   | {eventIndex: .key} + .value' "$RUN/evidence_timeline.json"
+```
+
+To find where a name or number appears on screen, search the OCR events and open frames at the hits.
+OCR often drops or swaps decimal separators, so make separators optional.
+Treat each hit as a candidate until a frame confirms it.
+
+```sh
+jq -c '.events | to_entries[] | select(.value.source == "ocr" and (.value.text | test("1[.,]?94|214 hours"; "i")))
+  | {eventIndex: .key, time: .value.startSeconds, text: .value.text}' "$RUN/evidence_timeline.json"
 ```
