@@ -1,9 +1,5 @@
 /**
- * Penpot MCP 실행 스크립트와 로컬 Node.js 회귀 테스트에서 함께 쓰는 가드·검수 유틸리티다.
- * - safeShapeName: 제어문자·백틱으로 인한 Penpot `:name` 검증 실패와 저장 롤백을 막는다.
- * - registerLibraryComponent / auditComponentPaths: `Category / Category` 폴더 중복과 300자 초과 설명 오류를 막는다.
- * - resetSectionAndComponents: 재실행 시 같은 보드·컴포넌트 상태로 수렴시킨다.
- * - inspectBoardLayout: clipContent 보드 밖 텍스트 잘림과 형제 텍스트 겹침을 검출한다.
+ * Penpot MCP 실행 스크립트와 로컬 Node.js 회귀 테스트에서 함께 쓰는 레이아웃 검수 유틸리티다.
  */
 (function (root, factory) {
   const api = factory();
@@ -17,31 +13,33 @@
   'use strict';
 
   const MAX_NAME_LENGTH = 60;
+  // Penpot LibraryComponent.annotation 상한이 300자라 여유를 두고 자른다.
   const MAX_ANNOTATION_LENGTH = 295;
 
-  function safeShapeName(raw, fallback = 'Shape') {
-    const safeFallback =
-      String(fallback ?? 'Shape')
-        .replace(/[\r\n\t\0`]+/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, MAX_NAME_LENGTH) || 'Shape';
-    if (raw === null || raw === undefined) {
-      return safeFallback;
+  function cleanText(value) {
+    if (value === null || value === undefined) {
+      return '';
     }
-    const cleaned = String(raw)
+    return String(value)
       .replace(/[\r\n\t\0`]+/g, ' ')
       .replace(/\s+/g, ' ')
-      .trim()
-      .slice(0, MAX_NAME_LENGTH);
-    return cleaned.length > 0 ? cleaned : safeFallback;
+      .trim();
+  }
+
+  function safeShapeName(raw, fallback = 'Shape') {
+    const cleaned = cleanText(raw).slice(0, MAX_NAME_LENGTH);
+    if (cleaned.length > 0) {
+      return cleaned;
+    }
+    const safeFallback = cleanText(fallback).slice(0, MAX_NAME_LENGTH);
+    return safeFallback.length > 0 ? safeFallback : 'Shape';
   }
 
   function splitComponentSpec(fullName) {
     const parts = String(fullName ?? '')
       .split('/')
-      .map((segment) => safeShapeName(segment, ''))
-      .filter((segment) => segment.length > 0 && segment !== 'Shape');
+      .map((segment) => cleanText(segment).slice(0, MAX_NAME_LENGTH))
+      .filter((segment) => segment.length > 0);
     if (parts.length === 0) {
       throw new Error('Component fullName must contain at least one valid segment.');
     }
@@ -55,7 +53,7 @@
     const spec = splitComponentSpec(fullName);
     board.name = spec.boardName;
     const component = penpot.library.local.createComponent([board]);
-    // Penpot components/v2가 board.name의 슬래시를 이미 path로 분리하므로 path와 name을 각각 고정한다.
+    // Penpot components/v2가 board.name의 슬래시를 이미 path로 분리하므로 path와 name을 각각 덮어쓴다.
     component.path = spec.path;
     component.name = spec.name;
     const cleanNote = String(annotation ?? '')
@@ -131,6 +129,7 @@
   }
 
   function inspectBoardLayout(rootBoard, options = {}) {
+    // Penpot 텍스트 박스 메트릭의 1~2px 반올림 오차로 인한 오탐을 피한다.
     const tolerancePx = Number.isFinite(options.tolerancePx) ? options.tolerancePx : 2;
     const textClipped = [];
     const siblingTextOverlaps = [];

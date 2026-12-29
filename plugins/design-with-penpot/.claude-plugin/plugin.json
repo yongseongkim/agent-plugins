@@ -1,6 +1,6 @@
 {
   "name": "design-with-penpot",
   "version": "1.0.0",
-  "description": "Penpot MCP로 웹·모바일·폴더블 UI를 최소 폭 기준 공용 컴포넌트 1벌과 3단계 외곽 셸 보드로 설계·정리하고 기하·시각 검수를 자동화합니다.",
+  "description": "Penpot MCP로 웹·모바일·폴더블 UI를 최소 폭 기준 공용 컴포넌트 1벌과 뷰포트별 외곽 셸 보드로 설계·정리하고, 글자 잘림·겹침 자동 검사와 PNG 육안 확인으로 검증합니다.",
   "author": { "name": "yongseongkim" }
 }

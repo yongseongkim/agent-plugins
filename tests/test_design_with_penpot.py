@@ -107,12 +107,20 @@ class DesignWithPenpotTests(unittest.TestCase):
             const c2 = guard.registerLibraryComponent(
               penpot,
               b2,
-              "Chrome / Mobile / Adaptive Top Bar",
+              "Chrome /   / Mobile / Adaptive Top Bar",
               "",
+            );
+            const b3 = { name: "Raw3" };
+            const c3 = guard.registerLibraryComponent(
+              penpot,
+              b3,
+              "Icons / Shape",
+              null,
             );
             return {
               c1: { path: c1.path, name: c1.name, annotationLen: c1.annotation.length },
               c2: { path: c2.path, name: c2.name, annotation: c2.annotation },
+              c3: { path: c3.path, name: c3.name },
               auditClean: guard.auditComponentPaths(created),
               auditBroken: guard.auditComponentPaths([
                 { id: "bad-1", path: "Chrome / Chrome", name: "Search Pill" },
@@ -127,6 +135,7 @@ class DesignWithPenpotTests(unittest.TestCase):
         self.assertEqual(data["c2"]["path"], "Chrome / Mobile")
         self.assertEqual(data["c2"]["name"], "Adaptive Top Bar")
         self.assertIsNone(data["c2"]["annotation"])
+        self.assertEqual(data["c3"], {"path": "Icons", "name": "Shape"})
         self.assertEqual(data["auditClean"], [])
         self.assertEqual(len(data["auditBroken"]), 2)
 
