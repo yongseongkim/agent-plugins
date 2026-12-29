@@ -1,0 +1,7 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "pdf-analysis",
+  "version": "1.0.0",
+  "author": { "name": "yongseongkim" },
+  "description": "PDF 리포트·논문·공시 문서의 페이지 텍스트·목차와 2단계 시각 판독(페이지 격자·고해상도 영역 크롭)을 대조하고 [p.N] 인용을 검증합니다."
+}

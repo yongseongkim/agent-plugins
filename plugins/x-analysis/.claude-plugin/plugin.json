@@ -1,0 +1,6 @@
+{
+  "name": "x-analysis",
+  "version": "1.0.0",
+  "description": "공개 X(Twitter) 게시물·스레드·인용 트리와 첨부·인용 이미지를 쿠키·인증 우회 없이 정규화하고 [x:<statusId>]·post #N 인용을 검증합니다.",
+  "author": { "name": "yongseongkim" }
+}
