@@ -12,7 +12,7 @@
 
 사용할 도구의 명령을 실행합니다.
 아래 예시는 개발 문서·주석 작성 플러그인(`write-dev-docs`)을 설치합니다.
-다른 플러그인을 쓰려면 설치 명령에서 `write-dev-docs`를 `video-analysis`, `engineering-principles`, `generate-icon`, `ascii-system-diagram`, `penpot-design`으로 바꿉니다.
+다른 플러그인을 쓰려면 설치 명령에서 `write-dev-docs`를 `video-analysis`, `engineering-principles`, `generate-icon`, `ascii-system-diagram`, `design-with-penpot`으로 바꿉니다.
 
 ### Codex
 

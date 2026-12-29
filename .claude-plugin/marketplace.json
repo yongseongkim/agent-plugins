@@ -10,6 +10,6 @@
     { "name": "engineering-principles", "source": "./plugins/engineering-principles" },
     { "name": "generate-icon", "source": "./plugins/generate-icon" },
     { "name": "ascii-system-diagram", "source": "./plugins/ascii-system-diagram" },
-    { "name": "penpot-design", "source": "./plugins/penpot-design" }
+    { "name": "design-with-penpot", "source": "./plugins/design-with-penpot" }
   ]
 }

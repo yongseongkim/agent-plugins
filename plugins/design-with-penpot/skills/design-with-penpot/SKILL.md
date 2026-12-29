@@ -1,5 +1,5 @@
 ---
-name: penpot-design
+name: design-with-penpot
 description: >-
   Penpot MCP로 웹·모바일·폴더블 UI 시안을 설계·수정·정리하거나,
   다중 뷰포트 화면을 최소 폭 기준 공용 컴포넌트 라이브러리와 외곽 셸 기준 보드로 구조화할 때 사용한다.

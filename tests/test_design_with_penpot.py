@@ -6,8 +6,8 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN_DIR = ROOT / "plugins/penpot-design"
-SKILL_DIR = PLUGIN_DIR / "skills/penpot-design"
+PLUGIN_DIR = ROOT / "plugins/design-with-penpot"
+SKILL_DIR = PLUGIN_DIR / "skills/design-with-penpot"
 GUARD_SCRIPT = SKILL_DIR / "scripts/penpot_guard.js"
 VERIFY_ASCII = ROOT / "plugins/ascii-system-diagram/skills/ascii-system-components/scripts/verify_ascii.py"
 
@@ -31,7 +31,7 @@ process.stdout.write(JSON.stringify(result));
     return json.loads(proc.stdout)
 
 
-class PenpotDesignTests(unittest.TestCase):
+class DesignWithPenpotTests(unittest.TestCase):
     def test_plugin_bundle_files_and_ascii_diagrams_are_valid(self):
         self.assertTrue((PLUGIN_DIR / "plugin.json").is_file())
         self.assertTrue((PLUGIN_DIR / ".claude-plugin/plugin.json").is_file())
