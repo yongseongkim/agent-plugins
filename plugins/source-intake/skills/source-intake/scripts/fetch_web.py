@@ -31,6 +31,7 @@ from _common import (
 )
 
 USER_AGENT = "source-intake/1.0 (+https://github.com/yongseongkim/agent-plugins)"
+MAX_RESPONSE_BYTES = 10 * 1024 * 1024
 BLOCKED_HTTP_CODES = {401, 402, 403, 407, 429, 451}
 SKIP_TAGS = {"script", "style", "noscript", "template", "svg", "nav", "footer", "aside", "form", "button", "iframe"}
 BLOCK_TAGS = {"p", "div", "section", "article", "main", "blockquote", "pre", "li", "tr", "hr", "figcaption"}
@@ -135,7 +136,8 @@ class _WebHtmlParser(HTMLParser):
         self.meta: dict[str, str] = {}
         self.canonical_href: str | None = None
         self.time_datetimes: list[str] = []
-        self.rel_author_parts: list[str] = []
+        self.rel_authors: list[str] = []
+        self._current_rel_author: list[str] = []
         self.in_rel_author = False
 
         # 컨테이너별(article, main, body) Markdown 조각·이미지·링크를 각각 모은다.
@@ -194,6 +196,7 @@ class _WebHtmlParser(HTMLParser):
 
         if tag == "a" and "author" in attr_map.get("rel", "").lower().split():
             self.in_rel_author = True
+            self._current_rel_author = []
 
         if tag in self.scope_depth:
             self.scope_depth[tag] += 1
@@ -212,7 +215,8 @@ class _WebHtmlParser(HTMLParser):
         if tag == "a":
             href = attr_map.get("href", "").strip()
             resolved = normalize_url(href, base_url=self.base_url) if href and not href.startswith("#") else None
-            self.link_stack.append({"href": resolved, "text": []})
+            # 제목(h1~h6) 안의 <a>는 제목 텍스트를 유지하고 URL이 제목 끝에 붙지 않게 표시한다.
+            self.link_stack.append({"href": resolved, "text": [], "in_heading": bool(self.heading_stack)})
             return
         if tag == "img":
             raw_src = attr_map.get("src", "").strip()
@@ -273,6 +277,10 @@ class _WebHtmlParser(HTMLParser):
             self.json_ld_buf = []
         elif tag == "a" and self.in_rel_author:
             self.in_rel_author = False
+            author_text = re.sub(r"\s+", " ", "".join(self._current_rel_author)).strip()
+            if author_text:
+                self.rel_authors.append(author_text)
+            self._current_rel_author = []
 
         if tag in SKIP_TAGS:
             if self.skip_depth > 0:
@@ -284,6 +292,8 @@ class _WebHtmlParser(HTMLParser):
         if self.skip_depth == 0 and self._active_scopes():
             if tag in HEADING_TAGS and self.heading_stack:
                 entry = self.heading_stack.pop()
+                if self.link_stack:
+                    self.link_stack[-1]["had_heading"] = True
                 text = re.sub(r"\s+", " ", "".join(entry["text"])).strip()
                 if text:
                     hashes = "#" * entry["level"]
@@ -297,7 +307,10 @@ class _WebHtmlParser(HTMLParser):
                 if href:
                     for scope in self._active_scopes():
                         self.scopes[scope]["links"].append(href)
-                if href and label:
+                if entry.get("in_heading") or entry.get("had_heading"):
+                    # 제목과 겹친 <a>는 텍스트가 이미 제목으로 출력됐으므로 URL을 중복 출력하지 않는다.
+                    pass
+                elif href and label:
                     self._emit(f"[{label}]({href})")
                 elif label:
                     self._emit(label)
@@ -330,7 +343,7 @@ class _WebHtmlParser(HTMLParser):
         if self.in_json_ld:
             self.json_ld_buf.append(data)
         if self.in_rel_author:
-            self.rel_author_parts.append(data)
+            self._current_rel_author.append(data)
         if self.skip_depth > 0 or not self._active_scopes():
             return
         if self.in_pre:
@@ -474,7 +487,7 @@ def extract_web_html(
     ).strip()
 
     ld_author = next((a for obj in json_ld_objects if (a := _extract_json_ld_author(obj))), None)
-    rel_author = re.sub(r"\s+", " ", "".join(parser.rel_author_parts)).strip() or None
+    rel_author = ", ".join(dedupe_preserve_order(parser.rel_authors)) or None
     author = (
         ld_author
         or parser.meta.get("author")
@@ -573,7 +586,7 @@ def extract_web_html(
     return source_item, content_md
 
 
-def fetch_html(url: str, timeout: int = 20) -> tuple[str, str]:
+def fetch_html(url: str, timeout: int = 20, max_bytes: int = MAX_RESPONSE_BYTES) -> tuple[str, str]:
     """공개 URL에서 HTML을 내려받는다. 로그인·차단·유료벽 응답은 우회하지 않고 실패를 반환한다."""
     normalized = normalize_url(url)
     if not normalized:
@@ -599,7 +612,9 @@ def fetch_html(url: str, timeout: int = 20) -> tuple[str, str]:
                     http_status=resp.status,
                     code="login-required",
                 )
-            raw = resp.read()
+            raw = resp.read(max_bytes + 1)
+            if len(raw) > max_bytes:
+                raise RuntimeError(f"Web response exceeded {max_bytes} bytes limit: {final_url}")
             charset = resp.headers.get_content_charset() or "utf-8"
             return raw.decode(charset, errors="replace"), final_url
     except HTTPError as exc:

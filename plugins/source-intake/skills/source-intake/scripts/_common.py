@@ -47,7 +47,7 @@ YOUTUBE_HOSTS = {
 URL_IN_TEXT_RE = re.compile(r"https?://[^\s<>()\[\]\"'`]+")
 ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 ISO_DATETIME_RE = re.compile(
-    r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$"
+    r"^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:?\d{2})?$"
 )
 COMPACT_DATE_RE = re.compile(r"^(\d{4})(\d{2})(\d{2})$")
 PDF_DATE_RE = re.compile(
@@ -158,6 +158,27 @@ def extract_urls(text: str, exclude: Iterable[str] = ()) -> list[str]:
     return dedupe_preserve_order(found)
 
 
+def _parse_iso_datetime_parts(raw: str) -> tuple[datetime, bool] | None:
+    """ISO-8601 타임스탬프를 Python 3.9 호환 형식으로 정규화해 (datetime, has_tz)를 반환한다."""
+    match = ISO_DATETIME_RE.fullmatch(raw)
+    if not match:
+        return None
+    date_part, time_part, frac_part, tz_part = match.groups()
+    # Python 3.9~3.10 fromisoformat()은 소수부가 3·6자리일 때만 허용하므로 6자리로 맞춘다.
+    frac_str = f".{frac_part[:6].ljust(6, '0')}" if frac_part else ""
+    tz_str = ""
+    has_tz = bool(tz_part)
+    if tz_part == "Z":
+        tz_str = "+00:00"
+    elif tz_part:
+        tz_str = f"{tz_part[:3]}:{tz_part[3:]}" if len(tz_part) == 5 else tz_part
+    try:
+        dt = datetime.fromisoformat(f"{date_part}T{time_part}{frac_str}{tz_str}")
+    except ValueError:
+        return None
+    return dt, has_tz
+
+
 def parse_iso_datetime(value: str) -> datetime | None:
     """ISO-8601 날짜(YYYY-MM-DD) 또는 타임스탬프를 UTC datetime으로 파싱한다."""
     raw = (value or "").strip()
@@ -169,15 +190,12 @@ def parse_iso_datetime(value: str) -> datetime | None:
             return dt.replace(tzinfo=timezone.utc)
         except ValueError:
             return None
-    if not ISO_DATETIME_RE.fullmatch(raw):
+    parsed = _parse_iso_datetime_parts(raw)
+    if parsed is None:
         return None
-    normalized = raw[:-1] + "+00:00" if raw.endswith("Z") else raw
-    try:
-        dt = datetime.fromisoformat(normalized)
-    except ValueError:
-        return None
-    if dt.tzinfo is None:
-        return None
+    dt, has_tz = parsed
+    if not has_tz:
+        return dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(timezone.utc)
 
 
@@ -187,11 +205,13 @@ def is_valid_iso_date_or_datetime(value: str) -> bool:
 
 def is_valid_utc_iso_datetime(value: str) -> bool:
     raw = (value or "").strip()
-    if not ISO_DATETIME_RE.fullmatch(raw):
+    parsed = _parse_iso_datetime_parts(raw)
+    if parsed is None:
         return False
-    if not raw.endswith(("Z", "+00:00", "-00:00")):
+    _, has_tz = parsed
+    if not has_tz:
         return False
-    return parse_iso_datetime(raw) is not None
+    return raw.endswith(("Z", "+00:00", "-00:00"))
 
 
 def parse_any_date(value: Any) -> str | None:
@@ -206,9 +226,12 @@ def parse_any_date(value: Any) -> str | None:
         return None
     if ISO_DATE_RE.fullmatch(raw):
         return raw if parse_iso_datetime(raw) else None
-    iso_dt = parse_iso_datetime(raw)
-    if iso_dt is not None:
-        return iso_dt.replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    iso_parts = _parse_iso_datetime_parts(raw)
+    if iso_parts is not None:
+        dt, has_tz = iso_parts
+        if has_tz:
+            return dt.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+        return dt.replace(microsecond=0).isoformat()
     compact = COMPACT_DATE_RE.fullmatch(raw)
     if compact:
         candidate = f"{compact.group(1)}-{compact.group(2)}-{compact.group(3)}"

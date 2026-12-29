@@ -132,6 +132,9 @@ def _normalize_post(raw: dict[str, Any]) -> dict[str, Any]:
             quoted_ids.append(str(qid).strip())
 
     media_urls = _extract_post_media(raw)
+    if isinstance(quote_obj, dict):
+        # 인용 트윗에 붙은 차트·도표 이미지도 누락 없이 수집해 시각 판독 대상으로 넘긴다.
+        media_urls = dedupe_preserve_order(media_urls + _extract_post_media(quote_obj))
 
     explicit_links: list[str] = []
     for entry in raw.get("links") or raw.get("urls") or []:

@@ -277,12 +277,12 @@ def wrap_video_analysis(
             unverified=unverified,
         )
 
+    # purpose는 호출자의 질문 프롬프트이므로 sections·claims 사실 요약이 비었을 때만 fallback으로 사용한다.
     summary_candidates: list[str] = []
-    if analysis.get("purpose"):
-        summary_candidates.append(str(analysis["purpose"]))
     summary_candidates.extend(sec["summary"] for sec in sections[:3])
     summary_candidates.extend(claim["text"] for claim in claims[:2])
-    summary = build_objective_summary(summary_candidates, fallback=title, max_sentences=4)
+    fallback_summary = str(analysis.get("purpose") or "").strip() or title
+    summary = build_objective_summary(summary_candidates, fallback=fallback_summary, max_sentences=4)
 
     source_item: dict[str, Any] = {
         "schemaVersion": SCHEMA_VERSION,

@@ -141,6 +141,35 @@ class DiscoverFeedsTests(unittest.TestCase):
                 "March Architecture Review",
             })
 
+    def test_rejects_non_http_schemes(self):
+        for bad_source in ("file:///etc/passwd", "ftp://example.com/feed.xml", "data:text/xml,<rss/>"):
+            with self.subTest(source=bad_source):
+                with self.assertRaises(ValueError):
+                    self.mod.load_feed_source(bad_source)
+                report = self.mod.discover_feeds([bad_source])
+                self.assertEqual(report["count"], 0)
+                self.assertEqual(len(report["errors"]), 1)
+                self.assertIn("Unsupported feed URL scheme", report["errors"][0]["error"])
+
+
+class DateParsingTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.common = load_script("_common")
+
+    def test_parses_naive_compact_offset_and_variable_fractional_iso_dates(self):
+        self.assertEqual(self.common.parse_any_date("2026-03-12T08:30:00"), "2026-03-12T08:30:00")
+        self.assertEqual(self.common.parse_any_date("2026-03-12 08:30:00.5"), "2026-03-12T08:30:00")
+        self.assertEqual(self.common.parse_any_date("2026-03-12T08:30:00+0900"), "2026-03-11T23:30:00Z")
+        self.assertEqual(self.common.parse_any_date("2026-03-12T08:30:00.5Z"), "2026-03-12T08:30:00Z")
+        self.assertEqual(self.common.parse_any_date("2026-03-12T08:30:00.1234567Z"), "2026-03-12T08:30:00Z")
+
+        self.assertTrue(self.common.is_valid_iso_date_or_datetime("2026-03-12T08:30:00"))
+        self.assertTrue(self.common.is_valid_iso_date_or_datetime("2026-03-12T08:30:00+0900"))
+        self.assertTrue(self.common.is_valid_iso_date_or_datetime("2026-03-12T08:30:00.5Z"))
+        self.assertFalse(self.common.is_valid_utc_iso_datetime("2026-03-12T08:30:00"))
+        self.assertTrue(self.common.is_valid_utc_iso_datetime("2026-03-12T08:30:00.5Z"))
+
 
 class FetchWebTests(unittest.TestCase):
     @classmethod
@@ -245,6 +274,33 @@ class FetchWebTests(unittest.TestCase):
             self.assertEqual(payload["status"], "blocked")
             self.assertEqual(payload["code"], "paywall-detected")
 
+    def test_heading_links_and_duplicate_rel_author_parse_cleanly(self):
+        html = """<!doctype html>
+<html lang="ko">
+<head><title>블로그 글</title></head>
+<body>
+  <article>
+    <p>By <a rel="author" href="/authors/alice">Alice Kim</a></p>
+    <h1><a href="https://example.com/posts/main">Main Headline</a></h1>
+    <h2><a href="https://example.com/posts/sec-1">First Section</a></h2>
+    <p>This paragraph explains the first benchmark result in detail for the quarterly review.</p>
+    <a href="https://example.com/posts/sec-2"><h3>Second Section</h3></a>
+    <p>This paragraph explains the second benchmark result with sufficient body text.</p>
+    <p>Author bio: <a rel="author" href="/authors/alice">Alice Kim</a></p>
+  </article>
+</body>
+</html>
+"""
+        item, content_md = self.mod.extract_web_html(html, "https://example.com/posts/main")
+        self.assertEqual(item["author"], "Alice Kim")
+        self.assertIn("# Main Headline\n", content_md)
+        self.assertIn("## First Section\n", content_md)
+        self.assertIn("### Second Section\n", content_md)
+        self.assertNotIn("First Sectionhttps://", content_md)
+        self.assertNotIn("Second Sectionhttps://", content_md)
+        self.assertIn("https://example.com/posts/sec-1", item["links"])
+        self.assertIn("https://example.com/posts/sec-2", item["links"])
+
 
 class WrapVideoAnalysisTests(unittest.TestCase):
     @classmethod
@@ -314,6 +370,11 @@ class WrapVideoAnalysisTests(unittest.TestCase):
             # whisper: missing 트랙이 unverified[]로 전파되었는지 확인
             self.assertTrue(any("whisper" in entry for entry in item["unverified"]))
 
+            # purpose는 질문 프롬프트이므로 사실 요약(sections/claims)이 있으면 summary를 오염시키지 않는다.
+            self.assertEqual(video_meta["purpose"], analysis["purpose"])
+            self.assertNotIn(analysis["purpose"], item["summary"])
+            self.assertIn("refresh", item["summary"])
+
             report = self.validator.validate_source_item_file(out_dir / "source_item.json")
             self.assertTrue(report["ok"], msg=report)
 
@@ -382,6 +443,11 @@ class WrapXBundleTests(unittest.TestCase):
                     "id": "1899999999999999999",
                     "text": "Baseline measurements from 2.3.",
                     "author": {"screen_name": "bench_bot"},
+                    "media": {
+                        "photos": [
+                            {"url": "https://pbs.twimg.com/media/quoted_chart.png"}
+                        ]
+                    },
                 },
                 "media": {
                     "photos": [
@@ -409,7 +475,10 @@ class WrapXBundleTests(unittest.TestCase):
             self.assertEqual(item["sourceMeta"]["x"]["quotedIds"], ["1899999999999999999"])
             self.assertEqual(item["sourceMeta"]["x"]["replyCount"], 42)
             self.assertIn("https://example.com/release-2-4", item["links"])
+            self.assertIn("https://pbs.twimg.com/media/chart1.png", item["sourceMeta"]["x"]["mediaUrls"])
+            self.assertIn("https://pbs.twimg.com/media/quoted_chart.png", item["sourceMeta"]["x"]["mediaUrls"])
             self.assertTrue(any("chart1.png" in entry for entry in item["unverified"]))
+            self.assertTrue(any("quoted_chart.png" in entry for entry in item["unverified"]))
 
             report = self.validator.validate_source_item_file(out_dir / "source_item.json")
             self.assertTrue(report["ok"], msg=report)
@@ -496,6 +565,29 @@ class ValidateSourceItemTests(unittest.TestCase):
             secret_report = self.validator.validate_source_item_file(secret_path)
             self.assertFalse(secret_report["ok"])
             self.assertIn("secret-detected", {i["code"] for i in secret_report["issues"]})
+
+            # 7. 스키마 미정의 루트 키 거부 (additionalProperties: false)
+            extra_dir = root / "extra-key"
+            extra_path, extra_data = self._write_valid_bundle(extra_dir)
+            extra_data["source_key"] = "typo"
+            extra_path.write_text(json.dumps(extra_data), encoding="utf-8")
+            extra_report = self.validator.validate_source_item_file(extra_path)
+            self.assertFalse(extra_report["ok"])
+            self.assertIn("unexpected-field", {i["code"] for i in extra_report["issues"]})
+
+            # 8. 빈(0바이트·공백) content.md 거부
+            empty_dir = root / "empty-content"
+            empty_path, _ = self.common.write_intake_bundle(empty_dir, base, "   \n")
+            empty_report = self.validator.validate_source_item_file(empty_path)
+            self.assertFalse(empty_report["ok"])
+            self.assertIn("empty-content-file", {i["code"] for i in empty_report["issues"]})
+
+            # 9. 기술 블로그 문서 예제 플레이스홀더는 오탐하지 않는다.
+            placeholder_dir = root / "placeholder"
+            placeholder_md = '# Guide\n\n```python\napi_key = "your_api_key_here"\n```\n'
+            placeholder_path, _ = self.common.write_intake_bundle(placeholder_dir, base, placeholder_md)
+            placeholder_report = self.validator.validate_source_item_file(placeholder_path)
+            self.assertTrue(placeholder_report["ok"], msg=placeholder_report)
 
 
 if __name__ == "__main__":

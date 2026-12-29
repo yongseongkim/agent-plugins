@@ -74,7 +74,8 @@ SECRET_ASSIGN_RE = re.compile(
 )
 
 SAFE_PLACEHOLDER_RE = re.compile(
-    r"^(?:\$\{?[A-Za-z_]|process\.env\.|os\.environ|import\.meta\.|<[^>]+>|\[secret removed\]|example|dummy|placeholder)",
+    r"^(?:\$\{?[A-Za-z_]|process\.env\.|os\.environ|import\.meta\.|<[^>]+>|\[secret removed\]"
+    r"|example|dummy|placeholder|your[_-]|sample|test[_-]|fake|mock|changeme|replace[_-]|insert[_-]|redacted|x{4,})",
     re.IGNORECASE,
 )
 
@@ -135,7 +136,7 @@ def validate_source_item_file(item_path: Path) -> dict[str, Any]:
             "issues": [{"code": "invalid-root", "path": "$", "message": "Root JSON value must be an object"}],
         }
 
-    # 1. 필수 필드 존재 확인
+    # 1. 필수 필드 존재 및 스키마 미정의 루트 키(additionalProperties: false) 확인
     for field in REQUIRED_FIELDS:
         if field not in data:
             issues.append({
@@ -143,6 +144,12 @@ def validate_source_item_file(item_path: Path) -> dict[str, Any]:
                 "path": f"$.{field}",
                 "message": f"Missing required field '{field}'",
             })
+    for extra_key in sorted(set(data.keys()) - set(REQUIRED_FIELDS)):
+        issues.append({
+            "code": "unexpected-field",
+            "path": f"$.{extra_key}",
+            "message": f"Unexpected top-level field '{extra_key}' is not allowed by schemaVersion '{SCHEMA_VERSION}'",
+        })
 
     # 2. schemaVersion 확인
     if "schemaVersion" in data and data["schemaVersion"] != SCHEMA_VERSION:
@@ -289,6 +296,12 @@ def validate_source_item_file(item_path: Path) -> dict[str, Any]:
                             })
                         try:
                             content_text = raw_bytes.decode("utf-8")
+                            if not content_text.strip():
+                                issues.append({
+                                    "code": "empty-content-file",
+                                    "path": "$.contentFile",
+                                    "message": f"Companion content file '{content_file}' is empty or contains only whitespace",
+                                })
                         except UnicodeDecodeError as exc:
                             issues.append({
                                 "code": "invalid-content-encoding",

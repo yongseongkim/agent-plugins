@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -27,6 +28,7 @@ from _common import (
 
 USER_AGENT = "source-intake/1.0 (+https://github.com/yongseongkim/agent-plugins)"
 YOUTUBE_CHANNEL_FEED_TEMPLATE = "https://www.youtube.com/feeds/videos.xml?channel_id={channel_id}"
+MAX_FEED_BYTES = 10 * 1024 * 1024
 
 
 def _local_name(tag: str) -> str:
@@ -248,15 +250,24 @@ def filter_entries(
     return sorted(by_key.values(), key=sort_key, reverse=True)
 
 
-def load_feed_source(source: str, timeout: int = 15) -> tuple[str, str]:
+def load_feed_source(source: str, timeout: int = 15, max_bytes: int = MAX_FEED_BYTES) -> tuple[str, str]:
     """로컬 파일 경로 또는 HTTP/HTTPS URL에서 피드 XML 원문을 읽는다."""
-    path = Path(source)
-    if not source.startswith(("http://", "https://")) and path.is_file():
+    scheme = urlsplit(source).scheme.lower()
+    if not scheme:
+        path = Path(source)
+        if not path.is_file():
+            raise FileNotFoundError(f"Feed file not found: {source}")
         return path.read_text(encoding="utf-8"), str(path)
+    if scheme not in {"http", "https"}:
+        raise ValueError(
+            f"Unsupported feed URL scheme '{scheme}': only http/https URLs or local file paths are allowed"
+        )
     req = Request(source, headers={"User-Agent": USER_AGENT, "Accept": "application/atom+xml, application/rss+xml, application/xml, text/xml;q=0.9"})
     try:
         with urlopen(req, timeout=timeout) as resp:
-            raw = resp.read()
+            raw = resp.read(max_bytes + 1)
+            if len(raw) > max_bytes:
+                raise RuntimeError(f"Feed response exceeded {max_bytes} bytes limit: {source}")
             charset = resp.headers.get_content_charset() or "utf-8"
             return raw.decode(charset, errors="replace"), source
     except HTTPError as exc:
