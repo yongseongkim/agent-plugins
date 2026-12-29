@@ -154,11 +154,30 @@ func writePng(_ image: CGImage, to url: URL) {
     }
 }
 
+func openUnlockedDocument(_ pdfPath: String) -> PDFDocument {
+    guard let doc = PDFDocument(url: URL(fileURLWithPath: pdfPath)) else {
+        fail("Failed to open PDF: \(pdfPath)")
+    }
+    if doc.isLocked {
+        fail("PDF is password-locked or encrypted: \(pdfPath)")
+    }
+    return doc
+}
+
+func displaySize(for page: PDFPage) -> (width: CGFloat, height: CGFloat) {
+    let bounds = page.bounds(for: .cropBox)
+    let rot = ((page.rotation % 360) + 360) % 360
+    if rot == 90 || rot == 270 {
+        return (bounds.height, bounds.width)
+    }
+    return (bounds.width, bounds.height)
+}
+
 func renderPageImage(_ page: PDFPage, dpi: Double, crop: CropBox?) -> CGImage {
-    let bounds = page.bounds(for: .mediaBox)
+    let size = displaySize(for: page)
     let scale = CGFloat(dpi / 72.0)
-    let fullW = max(1, Int((bounds.width * scale).rounded()))
-    let fullH = max(1, Int((bounds.height * scale).rounded()))
+    let fullW = max(1, Int((size.width * scale).rounded()))
+    let fullH = max(1, Int((size.height * scale).rounded()))
 
     let colorSpace = CGColorSpaceCreateDeviceRGB()
     let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue
@@ -178,8 +197,9 @@ func renderPageImage(_ page: PDFPage, dpi: Double, crop: CropBox?) -> CGImage {
     ctx.fill(CGRect(x: 0, y: 0, width: fullW, height: fullH))
     ctx.interpolationQuality = .high
     ctx.scaleBy(x: scale, y: scale)
-    ctx.translateBy(x: -bounds.origin.x, y: -bounds.origin.y)
-    page.draw(with: .mediaBox, to: ctx)
+    // .cropBox 원점과 page.rotation(90/180/270)을 함께 반영해 정방향 페이지 좌표로 변환한다.
+    ctx.concatenate(page.transform(for: .cropBox))
+    page.draw(with: .cropBox, to: ctx)
 
     guard let fullImage = ctx.makeImage() else {
         fail("Failed to create CGImage from rendered PDF page")
@@ -201,9 +221,7 @@ func renderPageImage(_ page: PDFPage, dpi: Double, crop: CropBox?) -> CGImage {
 }
 
 func runExtract(pdfPath: String, outPath: String) {
-    guard let doc = PDFDocument(url: URL(fileURLWithPath: pdfPath)) else {
-        fail("Failed to open PDF: \(pdfPath)")
-    }
+    let doc = openUnlockedDocument(pdfPath)
     let attrs = doc.documentAttributes ?? [:]
     let metadata = PdfMetadata(
         title: attrs[PDFDocumentAttribute.titleAttribute] as? String,
@@ -222,7 +240,7 @@ func runExtract(pdfPath: String, outPath: String) {
     var pages: [PageExtract] = []
     for index in 0..<doc.pageCount {
         guard let page = doc.page(at: index) else { continue }
-        let bounds = page.bounds(for: .mediaBox)
+        let size = displaySize(for: page)
         let text = page.string ?? ""
         var linkSet: [String] = []
         var seenLinks = Set<String>()
@@ -234,8 +252,8 @@ func runExtract(pdfPath: String, outPath: String) {
         }
         pages.append(PageExtract(
             page: index + 1,
-            widthPt: Double(bounds.width),
-            heightPt: Double(bounds.height),
+            widthPt: Double(size.width),
+            heightPt: Double(size.height),
             text: text,
             charCount: text.trimmingCharacters(in: .whitespacesAndNewlines).count,
             links: linkSet
@@ -259,9 +277,7 @@ func runExtract(pdfPath: String, outPath: String) {
 }
 
 func runRender(pdfPath: String, outDir: String, pagesCsv: String, dpi: Double, crop: CropBox?) {
-    guard let doc = PDFDocument(url: URL(fileURLWithPath: pdfPath)) else {
-        fail("Failed to open PDF: \(pdfPath)")
-    }
+    let doc = openUnlockedDocument(pdfPath)
     let pageNumbers = parsePageList(pagesCsv, pageCount: doc.pageCount)
     let dirUrl = URL(fileURLWithPath: outDir, isDirectory: true)
     try? FileManager.default.createDirectory(at: dirUrl, withIntermediateDirectories: true)
@@ -292,9 +308,7 @@ func runRender(pdfPath: String, outDir: String, pagesCsv: String, dpi: Double, c
 }
 
 func runSheet(pdfPath: String, outDir: String, pagesCsv: String, cols: Int, rows: Int, sheetWidth: Int) {
-    guard let doc = PDFDocument(url: URL(fileURLWithPath: pdfPath)) else {
-        fail("Failed to open PDF: \(pdfPath)")
-    }
+    let doc = openUnlockedDocument(pdfPath)
     let pageNumbers = parsePageList(pagesCsv, pageCount: doc.pageCount)
     let dirUrl = URL(fileURLWithPath: outDir, isDirectory: true)
     try? FileManager.default.createDirectory(at: dirUrl, withIntermediateDirectories: true)
@@ -317,8 +331,8 @@ func runSheet(pdfPath: String, outDir: String, pagesCsv: String, cols: Int, rows
         var maxThumbH = 120
         for pageNum in chunk {
             guard let page = doc.page(at: pageNum - 1) else { continue }
-            let bounds = page.bounds(for: .mediaBox)
-            let dpi = max(48.0, min(180.0, (Double(cellW) / max(1.0, Double(bounds.width))) * 72.0))
+            let size = displaySize(for: page)
+            let dpi = max(48.0, min(180.0, (Double(cellW) / max(1.0, Double(size.width))) * 72.0))
             let img = renderPageImage(page, dpi: dpi, crop: nil)
             let scaledH = Int((Double(img.height) * Double(cellW) / max(1.0, Double(img.width))).rounded())
             maxThumbH = max(maxThumbH, scaledH)

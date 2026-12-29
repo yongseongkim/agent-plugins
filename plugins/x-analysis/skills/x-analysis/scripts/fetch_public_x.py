@@ -99,6 +99,7 @@ def fetch_single_public_post(handle: str, status_id: str, *, timeout: int = 15) 
         ("fxtwitter", f"https://api.fxtwitter.com/{handle}/status/{status_id}"),
         ("vxtwitter", f"https://api.vxtwitter.com/{handle}/status/{status_id}"),
     )
+    blocked_error: BlockedXError | None = None
     last_error: Exception | None = None
     for provider, url in endpoints:
         try:
@@ -109,13 +110,15 @@ def fetch_single_public_post(handle: str, status_id: str, *, timeout: int = 15) 
                 return payload, provider
             raise RuntimeError(f"Unexpected JSON shape from {provider}")
         except BlockedXError as exc:
+            if blocked_error is None:
+                blocked_error = exc
             last_error = exc
             continue
         except (RuntimeError, ValueError, json.JSONDecodeError) as exc:
             last_error = exc
             continue
-    if isinstance(last_error, BlockedXError):
-        raise last_error
+    if blocked_error is not None:
+        raise blocked_error
     raise RuntimeError(f"Failed to fetch public status {status_id}: {last_error}")
 
 

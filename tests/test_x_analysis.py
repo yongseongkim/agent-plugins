@@ -83,6 +83,16 @@ class FetchPublicXTests(unittest.TestCase):
             full_bundle = self.mod.fetch_public_thread("https://x.com/alice/status/201", same_author_only=False)
             self.assertEqual([p["id"] for p in full_bundle["posts"]], ["100", "200", "201"])
 
+    def test_preserves_blocked_error_when_fallback_provider_hits_network_error(self):
+        side_effects = [
+            self.mod.BlockedXError("HTTP 403 blocked", status_id="999", http_status=403, code="http-403"),
+            RuntimeError("Network error fetching vxtwitter: timed out"),
+        ]
+        with patch.object(self.mod, "_http_get_json", side_effect=side_effects):
+            with self.assertRaises(self.mod.BlockedXError) as ctx:
+                self.mod.fetch_single_public_post("alice", "999")
+            self.assertEqual(ctx.exception.code, "http-403")
+
 
 class XEvidenceTests(unittest.TestCase):
     @classmethod
@@ -154,6 +164,49 @@ class XEvidenceTests(unittest.TestCase):
         self.assertEqual(self.mod.parse_timestamp("2026-03-18T14:25:00.5Z"), "2026-03-18T14:25:00Z")
         self.assertEqual(self.mod.parse_timestamp("2026-03-18T14:25:00.1234567Z"), "2026-03-18T14:25:00Z")
 
+    def test_extracts_x_article_body_and_query_format_media_extension(self):
+        article_bundle = {
+            "code": 200,
+            "tweet": {
+                "id": "1900000000000000500",
+                "text": "",
+                "created_at": "2026-03-20T09:00:00Z",
+                "author": {"name": "Research Desk", "screen_name": "res_desk"},
+                "article": {
+                    "title": "Q1 Liquidity Conditions",
+                    "preview_text": "Short preview.",
+                    "cover_media": {
+                        "media_info": {
+                            "original_img_url": "https://pbs.twimg.com/media/article_cover?format=png&name=large"
+                        }
+                    },
+                    "content": {
+                        "blocks": [
+                            {"type": "header-two", "text": "Key Observations"},
+                            {"type": "unstyled", "text": "Overnight repo spreads narrowed by 12 bps."},
+                            {"type": "unordered-list-item", "text": "See data at https://example.com/repo-data"},
+                        ]
+                    },
+                },
+            },
+        }
+        ev = self.mod.build_thread_evidence(article_bundle)
+        post = ev["posts"][0]
+        self.assertIn("Q1 Liquidity Conditions", post["text"])
+        self.assertIn("## Key Observations", post["text"])
+        self.assertIn("Overnight repo spreads narrowed by 12 bps.", post["text"])
+        self.assertEqual(post["article"]["title"], "Q1 Liquidity Conditions")
+        self.assertEqual(ev["links"], ["https://example.com/repo-data"])
+        self.assertEqual(len(ev["mediaManifest"]), 1)
+        self.assertEqual(
+            self.mod._infer_media_extension("https://pbs.twimg.com/media/article_cover?format=png&name=large"),
+            ".png",
+        )
+        self.assertEqual(
+            self.mod._infer_media_extension("https://pbs.twimg.com/media/img?format=webp"),
+            ".webp",
+        )
+
 
 class XVerifyMarkdownTests(unittest.TestCase):
     @classmethod
@@ -164,11 +217,12 @@ class XVerifyMarkdownTests(unittest.TestCase):
         known = {"1900000000000000001", "1900000000000000002", "1899999999999999999"}
         good_md = """# X Thread Summary
 
-1. @syseng_dev announces v2.4 in post #1 (x:1900000000000000001), quoting [baseline](https://x.com/bench_bot/status/1899999999999999999).
+1. @syseng_dev announces v2.4 (PR [#23], issue [#112]) in [post #1] (x:1900000000000000001), quoting [baseline](https://x.com/bench_bot/status/1899999999999999999).
 2. Benchmark scripts are linked in post #2 (x:1900000000000000002).
 """
         ok_report = self.mod.verify_markdown(good_md, post_count=2, known_status_ids=known, expected_count=2)
         self.assertTrue(ok_report["ok"], msg=ok_report)
+        self.assertEqual(ok_report["stats"]["postCitations"], 2)
 
         bad_md = """# Broken Summary
 

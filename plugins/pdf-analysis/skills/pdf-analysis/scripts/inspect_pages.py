@@ -37,6 +37,8 @@ def _render_with_fitz(
     fitz = importlib.import_module("fitz")
     rendered: list[dict[str, Any]] = []
     with fitz.open(str(pdf)) as doc:
+        if getattr(doc, "needs_pass", False):
+            raise RuntimeError(f"PDF is password-locked or encrypted: {pdf}")
         page_count = len(doc)
         for num in pages:
             if num > page_count:
@@ -102,7 +104,10 @@ def inspect_pages(
         if res.returncode == 0:
             manifest = json.loads(res.stdout)
         else:
-            errors.append(f"pdfkit: {res.stderr.strip()}")
+            err = res.stderr.strip()
+            if "password-locked" in err.lower() or "encrypted" in err.lower():
+                raise RuntimeError(err)
+            errors.append(f"pdfkit: {err}")
     except FileNotFoundError as exc:
         errors.append(f"pdfkit: {exc}")
 

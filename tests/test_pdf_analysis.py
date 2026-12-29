@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import importlib.util
 import json
 import shutil
@@ -31,7 +33,13 @@ def run_cli(script_name: str, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def make_minimal_pdf(pages_text: list[str], *, title: str = "Test PDF") -> bytes:
+def make_minimal_pdf(
+    pages_text: list[str],
+    *,
+    title: str = "Test PDF",
+    rotations: list[int] | None = None,
+    crop_boxes: list[tuple[int, int, int, int] | None] | None = None,
+) -> bytes:
     """외부 라이브러리 없이 유효한 다중 페이지 PDF 바이트를 생성한다."""
     objects: list[bytes] = []
 
@@ -44,7 +52,7 @@ def make_minimal_pdf(pages_text: list[str], *, title: str = "Test PDF") -> bytes
     # Pages root를 먼저 자리 예약(object 2)하고 나중에 채운다.
     pages_root_id = add_obj(b"")
 
-    for text in pages_text:
+    for idx, text in enumerate(pages_text):
         lines = text.splitlines() if text else []
         ops = ["BT", "/F1 11 Tf", "16 TL", "54 720 Td"]
         for i, line in enumerate(lines):
@@ -55,10 +63,16 @@ def make_minimal_pdf(pages_text: list[str], *, title: str = "Test PDF") -> bytes
         content_id = add_obj(
             f"<< /Length {len(stream)} >>\nstream\n".encode("ascii") + stream + b"endstream"
         )
+        extras = ""
+        if rotations and idx < len(rotations) and rotations[idx]:
+            extras += f" /Rotate {rotations[idx]}"
+        if crop_boxes and idx < len(crop_boxes) and crop_boxes[idx] is not None:
+            x0, y0, x1, y1 = crop_boxes[idx]
+            extras += f" /CropBox [{x0} {y0} {x1} {y1}]"
         page_id = add_obj(
             (
                 f"<< /Type /Page /Parent {pages_root_id} 0 R "
-                f"/MediaBox [0 0 612 792] "
+                f"/MediaBox [0 0 612 792]{extras} "
                 f"/Resources << /Font << /F1 {font_id} 0 R >> >> "
                 f"/Contents {content_id} 0 R >>"
             ).encode("ascii")
@@ -258,6 +272,83 @@ class PdfEvidenceAndParsingTests(unittest.TestCase):
             cw, ch = png_dimensions(crop_dir / crop_manifest["pages"][0]["image"])
             self.assertAlmostEqual(cw / fw, 0.5, delta=0.02)
             self.assertAlmostEqual(ch / fh, 0.5, delta=0.02)
+
+    @unittest.skipUnless(HAS_MACOS_PDFKIT, "requires macOS Swift PDFKit")
+    def test_macos_pdfkit_handles_rotated_cropbox_and_rejects_locked_pdf(self):
+        # 1쪽: 90도 회전(가로 792x612), 2쪽: 작은 CropBox(500x600)
+        pdf_bytes = make_minimal_pdf(
+            ["Rotated landscape slide with sufficient text for extraction.", "Cropped page text content."],
+            rotations=[90, 0],
+            crop_boxes=[None, (56, 96, 556, 696)],
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            pdf_path = root / "rotated_crop.pdf"
+            run_dir = root / "run"
+            pdf_path.write_bytes(pdf_bytes)
+
+            ev_res = run_cli("pdf_evidence", str(pdf_path), "--out-dir", str(run_dir))
+            self.assertEqual(ev_res.returncode, 0, msg=ev_res.stderr)
+            ev = json.loads((run_dir / "evidence_pages.json").read_text(encoding="utf-8"))
+            # 90도 회전 페이지는 표시 폭(792) > 높이(612), 2쪽은 CropBox(500x600)로 보고돼야 한다.
+            self.assertEqual((ev["pages"][0]["widthPt"], ev["pages"][0]["heightPt"]), (792.0, 612.0))
+            self.assertEqual((ev["pages"][1]["widthPt"], ev["pages"][1]["heightPt"]), (500.0, 600.0))
+
+            render_dir = run_dir / "visual/render"
+            ren_res = run_cli(
+                "inspect_pages",
+                str(pdf_path),
+                "--pages",
+                "1,2",
+                "--dpi",
+                "72",
+                "--question",
+                "Check rotated and cropped output dimensions",
+                "--out",
+                str(render_dir),
+            )
+            self.assertEqual(ren_res.returncode, 0, msg=ren_res.stderr)
+            ren_manifest = json.loads((render_dir / "pages.json").read_text(encoding="utf-8"))
+            p1_w, p1_h = png_dimensions(render_dir / ren_manifest["pages"][0]["image"])
+            p2_w, p2_h = png_dimensions(render_dir / ren_manifest["pages"][1]["image"])
+            self.assertGreater(p1_w, p1_h)
+            self.assertAlmostEqual(p1_w / p1_h, 792 / 612, delta=0.02)
+            self.assertAlmostEqual(p2_w / p2_h, 500 / 600, delta=0.02)
+
+            # 암호 잠금 PDF를 실제 PDFKit으로 생성해 pdf_evidence·inspect_pages가 명시 실패하는지 검증한다.
+            locked_pdf = root / "locked.pdf"
+            cache_dir = Path(tempfile.gettempdir()) / "pdf-analysis-swift-module-cache"
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            lock_swift = (
+                "import Foundation; import PDFKit; "
+                f'let doc = PDFDocument(url: URL(fileURLWithPath: "{pdf_path}"))!; '
+                f'doc.write(to: URL(fileURLWithPath: "{locked_pdf}"), withOptions: ['
+                '.userPasswordOption: "secret", .ownerPasswordOption: "secret"])'
+            )
+            lock_res = subprocess.run(
+                ["swift", "-module-cache-path", str(cache_dir), "-e", lock_swift],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(lock_res.returncode, 0, msg=lock_res.stderr)
+
+            locked_ev = run_cli("pdf_evidence", str(locked_pdf))
+            self.assertNotEqual(locked_ev.returncode, 0)
+            self.assertIn("password-locked", locked_ev.stderr.lower())
+
+            locked_ren = run_cli(
+                "inspect_pages",
+                str(locked_pdf),
+                "--pages",
+                "1",
+                "--question",
+                "Try locked page",
+                "--out",
+                str(root / "locked-out"),
+            )
+            self.assertNotEqual(locked_ren.returncode, 0)
+            self.assertIn("password-locked", locked_ren.stderr.lower())
 
 
 class PdfVerifyMarkdownTests(unittest.TestCase):

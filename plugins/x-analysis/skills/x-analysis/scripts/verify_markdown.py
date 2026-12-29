@@ -15,7 +15,8 @@ HR_RE = re.compile(r"^[ \t]{0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$")
 ORDERED_ITEM_RE = re.compile(r"^([ \t]*)(\d+)([.)])[ \t]+")
 BULLET_ITEM_RE = re.compile(r"^([ \t]*)[-*+][ \t]+")
 
-POST_INDEX_RE = re.compile(r"(?:\bpost\s*#(\d+)\b|\[#(\d+)\])", re.IGNORECASE)
+# GitHub PR/이슈 표기([#23])와 혼동하지 않도록 post 접두어가 있는 인용(post #N, [post #N])만 검사한다.
+POST_INDEX_RE = re.compile(r"\bpost\s*#(\d+)\b", re.IGNORECASE)
 STATUS_TOKEN_RE = re.compile(r"\bx:(\d{5,})\b")
 STATUS_URL_RE = re.compile(r"https?://(?:(?:www|mobile)\.)?(?:x|twitter)\.com/[^/\s)]+/status(?:es)?/(\d{5,})", re.IGNORECASE)
 
@@ -129,10 +130,10 @@ def verify_markdown(
 
         clean_line = mask_inline_code(raw_line)
 
-        # 1. post #N / [#N] 범위 검사
+        # 1. post #N / [post #N] 범위 검사
         for match in POST_INDEX_RE.finditer(clean_line):
             post_citations += 1
-            num = int(match.group(1) or match.group(2))
+            num = int(match.group(1))
             if num < 1:
                 issues.append({
                     "line": line_no,

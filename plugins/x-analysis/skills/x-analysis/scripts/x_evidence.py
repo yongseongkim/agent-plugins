@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit, urlunsplit
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 
@@ -197,6 +197,88 @@ def _extract_media_entries(post: dict[str, Any], *, source: str, status_id: str)
     return entries
 
 
+def _extract_article_payload(raw: dict[str, Any]) -> tuple[str, dict[str, Any] | None, list[str]]:
+    """fxtwitter X Article(장문 아티클) 응답에서 제목·본문 블록·커버 이미지 URL을 추출한다."""
+    article = raw.get("article")
+    if not isinstance(article, dict):
+        return "", None, []
+
+    title = str(article.get("title") or "").strip()
+    preview = str(article.get("preview_text") or "").strip()
+    blocks_out: list[str] = []
+
+    content = article.get("content")
+    if isinstance(content, dict) and isinstance(content.get("blocks"), list):
+        for block in content["blocks"]:
+            if not isinstance(block, dict):
+                continue
+            b_text = str(block.get("text") or "").strip()
+            if not b_text:
+                continue
+            b_type = str(block.get("type") or "unstyled").lower()
+            if b_type in {"header-one", "h1"}:
+                blocks_out.append(f"# {b_text}")
+            elif b_type in {"header-two", "h2"}:
+                blocks_out.append(f"## {b_text}")
+            elif b_type in {"header-three", "h3"}:
+                blocks_out.append(f"### {b_text}")
+            elif b_type in {"unordered-list-item", "ordered-list-item"}:
+                blocks_out.append(f"- {b_text}")
+            elif b_type == "blockquote":
+                blocks_out.append(f"> {b_text}")
+            else:
+                blocks_out.append(b_text)
+    elif isinstance(article.get("text"), str) and article["text"].strip():
+        blocks_out.append(article["text"].strip())
+    elif preview:
+        blocks_out.append(preview)
+
+    parts: list[str] = []
+    if title:
+        parts.append(title)
+    parts.extend(blocks_out)
+    combined = "\n\n".join(parts).strip()
+
+    article_media_urls: list[str] = []
+    cover = article.get("cover_media")
+    if isinstance(cover, dict):
+        media_info = cover.get("media_info") if isinstance(cover.get("media_info"), dict) else cover
+        cover_url = media_info.get("original_img_url") or media_info.get("url")
+        if isinstance(cover_url, str) and cover_url.strip():
+            article_media_urls.append(cover_url.strip())
+    for ent in article.get("media_entities") or []:
+        if isinstance(ent, dict):
+            info = ent.get("media_info") if isinstance(ent.get("media_info"), dict) else ent
+            ent_url = info.get("original_img_url") or info.get("url")
+            if isinstance(ent_url, str) and ent_url.strip():
+                article_media_urls.append(ent_url.strip())
+
+    meta = {
+        "title": title or None,
+        "previewText": preview or None,
+        "blockCount": len(blocks_out),
+    }
+    return combined, meta, article_media_urls
+
+
+def _infer_media_extension(url: str) -> str:
+    """pbs.twimg.com?format=png 같은 쿼리 파라미터를 우선 확인해 이미지 확장자를 결정한다."""
+    parts = urlsplit(url)
+    fmt_vals = parse_qs(parts.query).get("format") or []
+    if fmt_vals:
+        fmt = fmt_vals[0].strip().lower().lstrip(".")
+        if fmt == "jpeg":
+            return ".jpg"
+        if fmt in {"png", "jpg", "webp", "gif"}:
+            return f".{fmt}"
+    ext = Path(parts.path).suffix.lower()
+    if ext == ".jpeg":
+        return ".jpg"
+    if ext in {".png", ".jpg", ".webp", ".gif"}:
+        return ext
+    return ".jpg"
+
+
 def _normalize_single_post(raw: dict[str, Any]) -> dict[str, Any]:
     status_id = str(raw.get("id") or raw.get("tweetID") or raw.get("statusId") or raw.get("rest_id") or "").strip()
     if not status_id:
@@ -221,7 +303,17 @@ def _normalize_single_post(raw: dict[str, Any]) -> dict[str, Any]:
         or raw.get("screen_name")
         or raw.get("username")
     )
-    text = str(raw.get("text") or raw.get("full_text") or "").strip()
+    raw_text = str(raw.get("text") or raw.get("full_text") or "").strip()
+    article_text, article_meta, article_media_urls = _extract_article_payload(raw)
+    if article_text:
+        if not raw_text:
+            text = article_text
+        elif article_text not in raw_text:
+            text = f"{raw_text}\n\n{article_text}"
+        else:
+            text = raw_text
+    else:
+        text = raw_text
     published_at = parse_timestamp(
         raw.get("created_timestamp")
         or raw.get("date_epoch")
@@ -237,6 +329,10 @@ def _normalize_single_post(raw: dict[str, Any]) -> dict[str, Any]:
     url = f"https://x.com/{author_handle}/status/{status_id}" if author_handle else f"https://x.com/i/status/{status_id}"
 
     direct_media = _extract_media_entries(raw, source="post", status_id=status_id)
+    if article_media_urls:
+        direct_media.extend(
+            _extract_media_entries({"mediaUrls": article_media_urls}, source="post", status_id=status_id)
+        )
 
     quoted_post: dict[str, Any] | None = None
     quote_media: list[dict[str, Any]] = []
@@ -251,7 +347,11 @@ def _normalize_single_post(raw: dict[str, Any]) -> dict[str, Any]:
             or raw_quote.get("screen_name")
         )
         q_name = str(q_author_obj.get("name") or raw_quote.get("user_name") or raw_quote.get("authorName") or "").strip() or None
-        q_text = str(raw_quote.get("text") or raw_quote.get("full_text") or "").strip()
+        q_raw_text = str(raw_quote.get("text") or raw_quote.get("full_text") or "").strip()
+        q_article_text, _, q_article_media = _extract_article_payload(raw_quote)
+        q_text = q_article_text if (q_article_text and not q_raw_text) else (
+            f"{q_raw_text}\n\n{q_article_text}" if (q_article_text and q_article_text not in q_raw_text) else q_raw_text
+        )
         q_url = (
             f"https://x.com/{q_handle}/status/{q_id}"
             if (q_id and q_handle)
@@ -259,6 +359,10 @@ def _normalize_single_post(raw: dict[str, Any]) -> dict[str, Any]:
         )
         if q_id:
             quote_media = _extract_media_entries(raw_quote, source="quote", status_id=q_id)
+            if q_article_media:
+                quote_media.extend(
+                    _extract_media_entries({"mediaUrls": q_article_media}, source="quote", status_id=q_id)
+                )
         quoted_post = {
             "statusId": q_id or None,
             "authorName": q_name,
@@ -296,7 +400,7 @@ def _normalize_single_post(raw: dict[str, Any]) -> dict[str, Any]:
     def _opt_int(val: Any) -> int | None:
         return int(val) if isinstance(val, (int, float)) and not isinstance(val, bool) else None
 
-    return {
+    result = {
         "statusId": status_id,
         "url": url,
         "authorName": author_name,
@@ -314,6 +418,9 @@ def _normalize_single_post(raw: dict[str, Any]) -> dict[str, Any]:
             "likes": _opt_int(raw.get("likes") if raw.get("likes") is not None else raw.get("likeCount")),
         },
     }
+    if article_meta is not None:
+        result["article"] = article_meta
+    return result
 
 
 def _extract_raw_posts(bundle: Any) -> tuple[list[dict[str, Any]], list[str], list[str]]:
@@ -440,9 +547,7 @@ def build_thread_evidence(
                 "localPath": None,
             }
             if download_media_dir is not None and entry["kind"] == "image":
-                ext = Path(urlsplit(url).path).suffix.lower()
-                if ext not in {".png", ".jpg", ".jpeg", ".webp", ".gif"}:
-                    ext = ".jpg"
+                ext = _infer_media_extension(url)
                 dest = download_media_dir / f"media-{media_index:03d}-{entry['statusId']}{ext}"
                 try:
                     download_media_file(url, dest, timeout=timeout)

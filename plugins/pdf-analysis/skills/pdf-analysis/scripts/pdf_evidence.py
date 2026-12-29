@@ -97,18 +97,33 @@ def extract_urls(text: str) -> list[str]:
     return urls
 
 
+class EncryptedPdfError(RuntimeError):
+    """암호로 잠겨 있어 비인증 열람이 불가한 PDF일 때 발생한다."""
+
+
 def _extract_with_pdfkit(pdf_path: Path) -> dict[str, Any]:
     with tempfile.TemporaryDirectory() as tmpdir:
         out_json = Path(tmpdir) / "extract.json"
         res = _PDF_COMMON.run_pdfkit_swift("extract", str(pdf_path), str(out_json))
         if res.returncode != 0:
-            raise RuntimeError(res.stderr.strip() or "pdfkit_tool.swift extract failed")
+            err = res.stderr.strip() or "pdfkit_tool.swift extract failed"
+            if "password-locked" in err.lower() or "encrypted" in err.lower():
+                raise EncryptedPdfError(err)
+            raise RuntimeError(err)
         return json.loads(out_json.read_text(encoding="utf-8"))
 
 
 def _extract_with_pypdf(pdf_path: Path, module_name: str) -> dict[str, Any]:
     mod = importlib.import_module(module_name)
     reader = mod.PdfReader(str(pdf_path))
+    if getattr(reader, "is_encrypted", False):
+        decrypted = False
+        try:
+            decrypted = bool(reader.decrypt(""))
+        except (OSError, RuntimeError, TypeError, ValueError):
+            decrypted = False
+        if not decrypted:
+            raise EncryptedPdfError(f"PDF is password-locked or encrypted: {pdf_path}")
     raw_meta = reader.metadata or {}
     pages: list[dict[str, Any]] = []
     for idx, page in enumerate(reader.pages, start=1):
@@ -140,6 +155,8 @@ def _extract_with_pypdf(pdf_path: Path, module_name: str) -> dict[str, Any]:
 def _extract_with_fitz(pdf_path: Path) -> dict[str, Any]:
     fitz = importlib.import_module("fitz")
     with fitz.open(str(pdf_path)) as doc:
+        if getattr(doc, "needs_pass", False):
+            raise EncryptedPdfError(f"PDF is password-locked or encrypted: {pdf_path}")
         raw_meta = doc.metadata or {}
         outline = [
             {"title": str(title).strip(), "page": int(page_num) if page_num > 0 else None, "level": int(level)}
@@ -221,6 +238,8 @@ def extract_raw_pdf(pdf_path: Path, force_extractor: str | None = None) -> tuple
     for name, loader in backends:
         try:
             return loader(), name
+        except EncryptedPdfError:
+            raise
         except (ImportError, FileNotFoundError) as exc:
             errors.append(f"{name}: {exc}")
             continue
