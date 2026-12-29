@@ -1,0 +1,4 @@
+interface:
+  display_name: "PDF 분석"
+  short_description: "PDF의 페이지 텍스트·목차와 표·차트 시각 판독을 대조하고 [p.N] 인용을 검증합니다"
+  default_prompt: "$pdf-analysis로 이 PDF의 핵심 내용과 표·차트를 페이지 인용([p.N])과 함께 검증해 정리해 주세요."

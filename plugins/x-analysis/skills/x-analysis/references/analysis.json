@@ -1,0 +1,49 @@
+{
+  "rootStatusId": "1900000000000000001",
+  "purpose": "Extract release benchmark claims and verify figures in both attached and quoted charts",
+  "threadFingerprint": "<inputFingerprint from evidence_thread.json>",
+  "coverage": {
+    "scope": "2-post self-thread plus 1 quoted baseline post",
+    "postCount": 2,
+    "quotedCount": 1,
+    "mediaCount": 2,
+    "gaps": [
+      "Viewer replies below the thread were not collected."
+    ]
+  },
+  "sections": [
+    {
+      "postStart": 1,
+      "postEnd": 2,
+      "statusIds": ["1900000000000000001", "1900000000000000002"],
+      "summary": "@syseng_dev reports a 35% cold-start reduction in v2.4 and links the benchmark methodology.",
+      "evidence": [
+        { "file": "evidence_thread.json", "statusId": "1900000000000000001" },
+        { "file": "evidence_thread.json", "statusId": "1900000000000000002" }
+      ]
+    }
+  ],
+  "visualChecks": [
+    {
+      "question": "What cold-start latency numbers appear in the quoted v2.3 baseline chart?",
+      "statusId": "1899999999999999999",
+      "mediaIndex": 2,
+      "source": "quote",
+      "observation": "The bar chart shows v2.3 p95 cold start at 420ms across 1,000 runs.",
+      "unresolved": [],
+      "evidence": [
+        { "file": "media/media-002-1899999999999999999.png", "statusId": "1899999999999999999" }
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "conclusion": "v2.4 claims a 35% cold-start reduction compared with the quoted v2.3 420ms p95 baseline.",
+      "attribution": "@syseng_dev (quoting @bench_bot)",
+      "evidence": [
+        { "file": "evidence_thread.json", "statusId": "1900000000000000001" },
+        { "file": "media/media-002-1899999999999999999.png", "statusId": "1899999999999999999" }
+      ]
+    }
+  ]
+}
