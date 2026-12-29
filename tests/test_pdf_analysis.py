@@ -49,7 +49,7 @@ def make_minimal_pdf(
 
     font_id = add_obj(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
     page_ids: list[int] = []
-    # Pages root를 먼저 자리 예약(object 2)하고 나중에 채운다.
+    # 각 페이지가 /Parent로 참조할 object ID가 먼저 필요하므로 Pages 루트 슬롯을 비워 두고 페이지 생성 뒤에 채운다.
     pages_root_id = add_obj(b"")
 
     for idx, text in enumerate(pages_text):

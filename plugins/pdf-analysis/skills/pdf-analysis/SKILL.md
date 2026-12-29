@@ -7,32 +7,37 @@ description: >-
 
 # PDF 분석
 
+PDF 문서의 텍스트·목차와 고해상도 페이지 이미지를 대조해 사실 기반 요약과 재사용 가능한 `analysis.json`을 만든다.
 사용자의 질문으로 분석 범위를 정한다.
 전체 요약이면 문서 첫 페이지부터 마지막 페이지까지 다루고, 특정 수치·표·주장에 관한 질문이면 해당 페이지와 전후 맥락(각주·범례·부록)을 함께 본다.
 호출자가 지정한 출력 형식과 보관 정책을 따르며, 도메인 해석·DB 적재·노트 저장 같은 후속 처리는 호출자에 맡긴다.
 
 ## 1. 페이지 근거 수집 (`evidence_pages.json`)
 
-같은 PDF 파일(`pdfId`와 `inputFingerprint`)이면 기존 `evidence_pages.json`을 재사용한다.
-`$SKILL`을 이 스킬의 절대 경로, `$RUN`을 작업 디렉터리, `$PDF`를 원본 PDF 경로로 둔다.
+같은 PDF 파일(`pdfId`와 `inputFingerprint` 일치)이면 기존 `evidence_pages.json`을 재사용한다.
+`$SKILL`은 이 스킬의 절대 경로, `$RUN`은 작업 디렉터리, `$PDF`는 원본 PDF 경로, `$PDF_ID`는 문서를 구분하는 안정적 식별자(생략 시 파일명 stem)다.
 도구 준비와 작업 디렉터리 구성은 [수집 가이드](references/collection.md)를 참고한다.
+
+아래 명령으로 페이지별 텍스트, 목차, 링크, 스캔 페이지 목록을 `evidence_pages.json`에 저장한다.
 
 ```sh
 python3 "$SKILL/scripts/pdf_evidence.py" "$PDF" --out-dir "$RUN" --pdf-id "$PDF_ID"
 ```
 
 - `coverage.scannedPages`와 각 페이지의 `status`를 확인한다.
-  임베디드 텍스트가 부족해 `empty-or-scanned`로 표시된 페이지는 텍스트가 없다고 건너뛰지 않고 반드시 시각 판독 대상으로 표시한다.
+  공백을 제외한 글자 수가 `--scanned-threshold`(기본 40자) 미만이라 `empty-or-scanned`로 표시된 페이지는 건너뛰지 않고 반드시 시각 판독 대상으로 표시한다.
 - `outline[]`(목차)과 `metadata`(제목, 저자, 작성일)로 문서 구조를 먼저 파악한다.
-- 텍스트 추출은 다단 레이아웃, 병합 셀 표, 차트 축 라벨, 각주 위첨자를 뒤섞을 수 있으므로 원시 텍스트를 최종 진실로 단정하지 않는다.
+- 텍스트 추출은 다단 레이아웃, 병합 셀 표, 차트 축 라벨, 각주 위첨자를 뒤섞을 수 있으므로 원시 텍스트만 보고 수치를 확정하지 않는다.
+- 암호로 잠긴 PDF는 `pdf_evidence.py`가 오류로 중단한다.
+  이 경우 우회를 시도하지 않고 접근 불가 사실을 `coverage.gaps`에 기록한 뒤 사용자에게 알린다.
 
 ## 2. 2단계 시각 판독
 
-차트·표·다단 레이아웃·수식·스캔 페이지는 텍스트 추출만으로 수치를 읽지 않고 두 단계로 직접 이미지를 열어 확인한다.
+차트·표·다단 레이아웃·수식·스캔 페이지는 텍스트 추출만으로 수치를 읽지 않고 두 단계로 이미지를 직접 열어 확인한다.
 
 ### 1단계: 페이지 격자 시트로 전체 레이아웃 훑기
 
-문서가 길거나 차트·표 위치가 목차에 드러나지 않으면 `contact_sheet.py`로 페이지 격자 이미지(`sheets.json` + `sheet-001.png`...)를 만들어 표·차트·스캔 페이지의 위치를 먼저 좁힌다.
+문서가 길거나 차트·표 위치가 목차에 드러나지 않으면 `contact_sheet.py`로 페이지 격자 이미지(`sheets.json`과 `sheet-001.png` 등)를 만들어 확인할 페이지 범위를 좁힌다.
 
 ```sh
 python3 "$SKILL/scripts/contact_sheet.py" "$PDF" \
@@ -41,12 +46,15 @@ python3 "$SKILL/scripts/contact_sheet.py" "$PDF" \
 
 ### 2단계: 고해상도 페이지·영역 크롭으로 수치 검증
 
-아래 항목은 반드시 `inspect_pages.py`로 고해상도 PNG(`--dpi 220` 이상)를 추출하고, 밀집 표·차트 축·각주·작은 범례는 정규화 `--crop x,y,width,height`(좌상단 기준 `0..1`)로 확대해 직접 눈으로 읽는다.
+아래 항목은 `inspect_pages.py`로 고해상도 PNG(기본 `--dpi 220`, 허용 범위 `36..600`)를 추출한다.
+밀집 표·차트 축·각주·작은 범례는 정규화 `--crop x,y,width,height`(좌상단 기준 `0..1`, `.cropBox`와 페이지 회전 반영)로 확대해 직접 읽는다.
 
 1. 막대·선·산점도 차트의 축 단위, 로그 스케일 여부, 범례, 데이터 라벨.
 2. 병합 셀·다단 헤더·괄호 음수 표기(`(12.3)`)가 있는 재무·벤치마크 표.
-3. 페이지 하단 각주(단위: 백만 달러·조 원, 기간 기준, 예외 조건).
+3. 페이지 하단 각주(금액 단위, 기간 기준, 예외 조건).
 4. 스캔본 페이지(`coverage.scannedPages`)와 수식·아키텍처 도식.
+
+아래 명령은 4쪽과 9쪽의 지정 영역을 260 DPI(Dots Per Inch)로 확대해 저장한다.
 
 ```sh
 python3 "$SKILL/scripts/inspect_pages.py" "$PDF" \
@@ -58,7 +66,7 @@ python3 "$SKILL/scripts/inspect_pages.py" "$PDF" \
 ```
 
 - 이미지를 직접 열어 확인한 사실만 `page-image` 근거로 기록한다.
-- 부호(`+`/`-`/괄호 음수), 소수점, 단위(`%`, `bps`, `$M`, `KRW bn`), 기준 시점(YoY/QoQ/FY)을 원문 그대로 보존한다.
+- 부호(`+`/`-`/괄호 음수), 소수점, 단위(`%`, `bps`, `$M`, `KRW bn`), 비교 시점(`YoY` 전년 동기 대비 / `QoQ` 직전 분기 대비 / `FY` 회계연도)을 원문 그대로 보존한다.
 - 해상도 부족, 축 눈금 생략, 잘림으로 읽을 수 없는 수치는 추정하지 않고 `unresolved[]`와 `gaps[]`에 명시한다.
 
 ## 3. 페이지별 사실 기록과 종합
@@ -72,11 +80,11 @@ python3 "$SKILL/scripts/inspect_pages.py" "$PDF" \
 
 ## 4. 검증과 재사용 산출물
 
-최종 Markdown 요약을 돌려주기 전에 `verify_markdown.py`로 `[p.N]`/`[p.N-M]` 페이지 번호가 `1..pageCount` 안에 있는지, 역전된 범위나 끊긴 번호 목록이 없는지 검사한다.
+최종 요약 파일(`$SUMMARY_MD`)을 돌려주기 전에 `verify_markdown.py`로 `[p.N]`·`[p.N-M]` 인용이 `1..pageCount` 안에 있는지, 역전된 범위나 끊긴 번호 목록이 없는지 검사한다.
 
 ```sh
 python3 "$SKILL/scripts/verify_markdown.py" "$SUMMARY_MD" --evidence "$RUN/evidence_pages.json"
 ```
 
-다른 작업이나 호출자가 결과를 재사용할 때는 [예시 계약](references/analysis.json)의 필드명(`pdfId`, `purpose`, `documentFingerprint`, `coverage`, `sections[]`, `visualChecks[]`, `findings[]`)에 맞춰 `analysis.json`을 저장한다.
+호출자가 결과를 재사용할 때는 [예시 계약](references/analysis.json)의 필드명(`pdfId`, `purpose`, `documentFingerprint`, `coverage`, `sections[]`, `visualChecks[]`, `findings[]`)에 맞춰 `analysis.json`을 저장한다.
 후속 검토, 도메인 분류, DB 적재와 저장은 호출자에 맡긴다.

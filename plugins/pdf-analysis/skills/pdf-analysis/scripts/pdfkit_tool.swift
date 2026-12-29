@@ -1,5 +1,5 @@
 #!/usr/bin/env swift
-// macOS PDFKit + CoreGraphics helper for text/outline extraction, high-DPI page cropping, and contact sheets.
+// macOS PDFKit과 CoreGraphics로 텍스트·목차 추출, 고해상도 영역 크롭, 페이지 격자 시트를 생성한다.
 import AppKit
 import CoreGraphics
 import Foundation
@@ -209,7 +209,7 @@ func renderPageImage(_ page: PDFPage, dpi: Double, crop: CropBox?) -> CGImage {
         return fullImage
     }
 
-    // CGImage.cropping uses top-left origin, matching normalized x,y,width,height from top-left.
+    // CGImage.cropping은 좌상단 원점을 쓰므로 정규화 크롭(좌상단 기준 0..1)과 좌표 방향이 일치한다.
     let cx = Int((crop.x * Double(fullW)).rounded(.down))
     let cy = Int((crop.y * Double(fullH)).rounded(.down))
     let cw = max(1, min(fullW - cx, Int((crop.width * Double(fullW)).rounded())))
@@ -326,7 +326,7 @@ func runSheet(pdfPath: String, outDir: String, pagesCsv: String, cols: Int, rows
         let chunk = Array(pageNumbers[cursor..<min(cursor + perSheet, pageNumbers.count)])
         cursor += chunk.count
 
-        // Render thumbnails for this sheet at a DPI matching cellW.
+        // 셀 폭(cellW)에 맞춘 DPI로 썸네일을 렌더링해 불필요한 고해상도 디코딩을 피한다.
         var rendered: [(Int, CGImage)] = []
         var maxThumbH = 120
         for pageNum in chunk {
@@ -357,7 +357,6 @@ func runSheet(pdfPath: String, outDir: String, pagesCsv: String, cols: Int, rows
             fail("Failed to allocate sheet context")
         }
 
-        // Light gray canvas
         ctx.setFillColor(CGColor(red: 0.94, green: 0.95, blue: 0.96, alpha: 1))
         ctx.fill(CGRect(x: 0, y: 0, width: totalW, height: totalH))
 
@@ -375,7 +374,7 @@ func runSheet(pdfPath: String, outDir: String, pagesCsv: String, cols: Int, rows
             let col = slot % cols
             let row = slot / cols
             let x = pad + col * (cellW + pad)
-            // CoreGraphics origin is bottom-left.
+            // CoreGraphics 좌표 원점은 좌하단이므로 전체 높이에서 위쪽 여백과 행 높이를 빼서 배치한다.
             let cellTopFromBottom = totalH - pad - row * (cellTotalH + pad)
             let headerRect = CGRect(x: x, y: cellTopFromBottom - headerH, width: cellW, height: headerH)
             let bodyRect = CGRect(x: x, y: cellTopFromBottom - cellTotalH, width: cellW, height: maxThumbH)

@@ -152,7 +152,7 @@ class XEvidenceTests(unittest.TestCase):
             self.assertIn(("post", "1900000000000000001", "https://pbs.twimg.com/media/post_chart.png"), sources)
             self.assertIn(("quote", "1899999999999999999", "https://pbs.twimg.com/media/quoted_chart.png"), sources)
 
-        # 쿠키·토큰 입력 거부 검증
+        # 인증 쿠키가 포함된 번들은 공개 전용 정책에 따라 거부해야 한다.
         with self.assertRaises(ValueError):
             self.mod.build_thread_evidence({
                 "cookies": "auth_token=0123456789abcdef",
