@@ -1,0 +1,4 @@
+interface:
+  display_name: "소스 수집·정리"
+  short_description: "YouTube·웹·RSS·PDF·공개 X 스레드를 표준 source_item.json과 content.md로 추출하고 검증합니다"
+  default_prompt: "$source-intake로 이 외부 소스를 사실 위주의 source_item.json과 content.md로 추출하고 검증해 주세요."

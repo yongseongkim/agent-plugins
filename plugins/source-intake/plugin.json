@@ -1,0 +1,7 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "source-intake",
+  "version": "1.0.0",
+  "author": { "name": "yongseongkim" },
+  "description": "YouTube 영상, 웹 아티클, RSS, PDF, 공개 X 스레드를 도메인 무관 표준 계약(source_item.json + content.md)으로 추출·정규화·검증합니다."
+}

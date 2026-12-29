@@ -1,0 +1,82 @@
+{
+  "schemaVersion": "1.0",
+  "sourceKey": "yt:dQw4w9WgXcQ",
+  "sourceType": "youtube",
+  "canonicalUrl": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+  "title": "Quarterly Architecture Walkthrough",
+  "author": "Example Engineering",
+  "channelOrPublisher": "Example Engineering",
+  "publishedAt": "2026-03-15",
+  "fetchedAt": "2026-03-16T01:20:00Z",
+  "language": "en",
+  "contentFile": "content.md",
+  "payloadSha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "summary": "The presenter demonstrates a title edit workflow and refreshes the page to verify persistence. Captions and OCR cover the 10-14 second window, while Whisper speech transcription was not run. Frame inspection at 00:14 confirms the edited title remains visible after reload.",
+  "sections": [
+    {
+      "location": "[00:10-00:14]",
+      "heading": "Title edit and refresh",
+      "summary": "The demo shows a refresh followed by the edited title.",
+      "evidence": [
+        {
+          "file": "evidence_timeline.json",
+          "eventIndex": 7
+        }
+      ],
+      "startSeconds": 10,
+      "endSeconds": 14
+    }
+  ],
+  "visualEvidence": [
+    {
+      "location": "[00:14]",
+      "kind": "frame",
+      "question": "Which title is visible after the refresh?",
+      "observation": "The edited title is visible.",
+      "unresolved": [],
+      "sourceRef": "visual/inspection-example/frames.json#t=14",
+      "evidence": [
+        {
+          "file": "visual/inspection-example/frames.json",
+          "timeSeconds": 14
+        }
+      ]
+    }
+  ],
+  "claims": [
+    {
+      "text": "The edited title is visible after the demonstrated refresh.",
+      "attribution": "Example Engineering",
+      "location": "[00:14]",
+      "evidence": [
+        {
+          "file": "visual/inspection-example/frames.json",
+          "timeSeconds": 14
+        }
+      ]
+    }
+  ],
+  "links": [
+    "https://example.com/docs/persistence"
+  ],
+  "unverified": [
+    "Whisper speech track was not collected (track status: missing)."
+  ],
+  "sourceMeta": {
+    "video": {
+      "videoId": "dQw4w9WgXcQ",
+      "durationSeconds": 14,
+      "timelineFingerprint": "<inputFingerprint from evidence_timeline.json>",
+      "coverage": {
+        "scope": "Title edit and refresh, 10–14 seconds",
+        "tracks": {
+          "transcript": "ready",
+          "whisper": "missing",
+          "ocr": "ready"
+        },
+        "gaps": []
+      },
+      "purpose": "Check whether the edited title survives a refresh"
+    }
+  }
+}

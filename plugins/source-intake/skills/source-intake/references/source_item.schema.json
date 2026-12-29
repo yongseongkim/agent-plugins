@@ -1,0 +1,218 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agent-plugins.org/schemas/source-intake/source_item.schema.json",
+  "title": "SourceItem",
+  "description": "Domain-agnostic normalized intake contract for external sources (schemaVersion 1.0).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "sourceKey",
+    "sourceType",
+    "canonicalUrl",
+    "title",
+    "author",
+    "channelOrPublisher",
+    "publishedAt",
+    "fetchedAt",
+    "language",
+    "contentFile",
+    "payloadSha256",
+    "summary",
+    "sections",
+    "visualEvidence",
+    "claims",
+    "links",
+    "unverified",
+    "sourceMeta"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0"
+    },
+    "sourceKey": {
+      "type": "string",
+      "description": "Unique source identifier prefixed by source kind: yt:<videoId>, web:<sha256_16>, pdf:<sha256_16>, x:<statusId>, note:<slug>.",
+      "pattern": "^(yt:[A-Za-z0-9._-]+|web:[0-9a-f]{16}|pdf:[0-9a-f]{16}|x:[A-Za-z0-9._-]+|note:[A-Za-z0-9._-]+)$"
+    },
+    "sourceType": {
+      "type": "string",
+      "enum": ["youtube", "web_article", "pdf_report", "x_thread", "book_note"]
+    },
+    "canonicalUrl": {
+      "type": ["string", "null"],
+      "pattern": "^https?://.+"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "author": {
+      "type": ["string", "null"]
+    },
+    "channelOrPublisher": {
+      "type": ["string", "null"]
+    },
+    "publishedAt": {
+      "type": ["string", "null"],
+      "description": "ISO-8601 date (YYYY-MM-DD) or timestamp, or null when unavailable."
+    },
+    "fetchedAt": {
+      "type": "string",
+      "description": "ISO-8601 UTC timestamp (ending in Z or +00:00)."
+    },
+    "language": {
+      "type": ["string", "null"]
+    },
+    "contentFile": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Relative filename of the companion Markdown payload (for example, content.md)."
+    },
+    "payloadSha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Objective 3-5 sentence factual summary without domain interpretation or opinions."
+    },
+    "sections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["location", "heading", "summary", "evidence"],
+        "properties": {
+          "location": { "type": "string" },
+          "heading": { "type": "string" },
+          "summary": { "type": "string" },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": ["string", "object"]
+            }
+          },
+          "startSeconds": { "type": ["number", "null"] },
+          "endSeconds": { "type": ["number", "null"] }
+        },
+        "additionalProperties": true
+      }
+    },
+    "visualEvidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["location", "kind", "question", "observation", "unresolved", "sourceRef"],
+        "properties": {
+          "location": { "type": ["string", "null"] },
+          "kind": { "type": "string", "minLength": 1 },
+          "question": { "type": "string" },
+          "observation": { "type": "string" },
+          "unresolved": {
+            "type": "array",
+            "items": { "type": "string" }
+          },
+          "sourceRef": { "type": ["string", "object", "null"] },
+          "evidence": {
+            "type": "array",
+            "items": { "type": ["string", "object"] }
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "claims": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["text", "attribution", "location"],
+        "properties": {
+          "text": { "type": "string", "minLength": 1 },
+          "attribution": { "type": ["string", "null"] },
+          "location": { "type": ["string", "null"] },
+          "evidence": {
+            "type": "array",
+            "items": { "type": ["string", "object"] }
+          }
+        },
+        "additionalProperties": true
+      }
+    },
+    "links": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^https?://.+"
+      }
+    },
+    "unverified": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "sourceMeta": {
+      "type": "object",
+      "properties": {
+        "video": {
+          "type": "object",
+          "properties": {
+            "videoId": { "type": "string" },
+            "durationSeconds": { "type": ["number", "null"] },
+            "timelineFingerprint": { "type": ["string", "null"] },
+            "coverage": { "type": ["object", "null"] },
+            "purpose": { "type": ["string", "null"] }
+          },
+          "additionalProperties": true
+        },
+        "web": {
+          "type": "object",
+          "properties": {
+            "feedUrl": { "type": ["string", "null"] },
+            "siteName": { "type": ["string", "null"] },
+            "wordCount": { "type": ["integer", "null"] },
+            "imageUrls": {
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          },
+          "additionalProperties": true
+        },
+        "pdf": {
+          "type": "object",
+          "properties": {
+            "pageCount": { "type": ["integer", "null"] },
+            "fileName": { "type": "string" },
+            "extractor": { "type": ["string", "null"] }
+          },
+          "additionalProperties": true
+        },
+        "x": {
+          "type": "object",
+          "properties": {
+            "statusId": { "type": "string" },
+            "authorHandle": { "type": ["string", "null"] },
+            "quotedIds": {
+              "type": "array",
+              "items": { "type": "string" }
+            },
+            "replyCount": { "type": ["integer", "null"] },
+            "postCount": { "type": ["integer", "null"] },
+            "mediaUrls": {
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          },
+          "additionalProperties": true
+        },
+        "note": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}

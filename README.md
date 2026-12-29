@@ -1,6 +1,6 @@
 # 개인 에이전트 플러그인
 
-개발 문서·주석 작성, ASCII 시스템 구조도, 엔지니어링 원칙, 영상 분석, 서비스 로고·앱 아이콘 제작에 쓰는 [에이전트 플러그인](plugins/)을 모았습니다.
+개발 문서·주석 작성, ASCII 시스템 구조도, 엔지니어링 원칙, 영상 분석, 서비스 로고·앱 아이콘 제작, 범용 콘텐츠 수집·정리에 쓰는 [에이전트 플러그인](plugins/)을 모았습니다.
 
 ## 설치
 
@@ -37,6 +37,7 @@ Claude Code와 Antigravity에서는 주석, 한국어 문구, Markdown 파일을
 ```text
 write-dev-docs로 이번 PR의 주석을 다듬어줘.
 write-dev-docs로 온보딩 가이드 구조를 잡아줘.
+source-intake로 이 YouTube 영상과 리서치 글을 source_item.json으로 정리해줘.
 ```
 
-다른 플러그인의 설치 명령과 단독 설치 절차는 [플러그인 사용법](plugins/README.md)에 있습니다.
+다른 플러그인의 설치 명령과 단독 설치 절차는 [플러그인 사용법](plugins/README.md)에 있으며, 범용 콘텐츠 수집·정리 사용법은 [source-intake 안내](plugins/source-intake/README.md)에서 볼 수 있습니다.
