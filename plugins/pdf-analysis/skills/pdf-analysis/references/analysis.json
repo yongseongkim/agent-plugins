@@ -1,0 +1,46 @@
+{
+  "pdfId": "q4-operations-report",
+  "purpose": "Verify Q4 operating margin figures and regional breakdown tables",
+  "documentFingerprint": "<inputFingerprint from evidence_pages.json>",
+  "coverage": {
+    "scope": "Full report, pages 1-18 (charts inspected on pages 4 and 9)",
+    "pageCount": 18,
+    "textPages": 17,
+    "scannedPages": [9],
+    "gaps": [
+      "p.9 had no embedded text; figures were verified directly from rendered page crop."
+    ]
+  },
+  "sections": [
+    {
+      "startPage": 1,
+      "endPage": 3,
+      "heading": "Executive Summary",
+      "summary": "Revenue rose 12.4% YoY to $418M while operating margin expanded 140 bps to 19.2%.",
+      "evidence": [
+        { "file": "evidence_pages.json", "page": 2 }
+      ]
+    }
+  ],
+  "visualChecks": [
+    {
+      "question": "What are the Q4 EMEA and APAC operating margin values in Figure 3?",
+      "page": 9,
+      "crop": { "x": 0.08, "y": 0.22, "width": 0.84, "height": 0.45 },
+      "observation": "Figure 3 reports Q4 EMEA margin at 21.4% and APAC margin at 16.8%.",
+      "unresolved": [],
+      "evidence": [
+        { "file": "visual/inspection-fig3/pages.json", "page": 9 }
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "conclusion": "Consolidated Q4 operating margin reached 19.2%, led by EMEA at 21.4%.",
+      "evidence": [
+        { "file": "evidence_pages.json", "page": 2 },
+        { "file": "visual/inspection-fig3/pages.json", "page": 9 }
+      ]
+    }
+  ]
+}

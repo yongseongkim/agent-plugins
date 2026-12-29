@@ -1,0 +1,4 @@
+interface:
+  display_name: "X 스레드 분석"
+  short_description: "공개 X 스레드·인용 트윗·첨부 차트 이미지를 정리하고 게시물 인용을 검증합니다"
+  default_prompt: "$x-analysis로 이 공개 X 스레드와 인용 트윗·첨부 이미지를 발화자별로 정리하고 인용을 검증해 주세요."
