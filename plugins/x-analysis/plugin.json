@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "x-analysis",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": { "name": "yongseongkim" },
-  "description": "공개 X(Twitter) 게시물·스레드·인용 트리와 첨부·인용 이미지를 쿠키·인증 우회 없이 정규화하고 [x:<statusId>]·post #N 인용을 검증합니다."
+  "description": "공개 X(Twitter) 게시물·스레드·인용 트리와 첨부·인용 이미지를 기본 공개 전용으로 정규화하고, 명시적 허용 시 HTTP 401 잠금 게시물에 로컬 세션 폴백(protected_local_only)을 적용하며 [x:<statusId>]·post #N 인용을 검증합니다."
 }

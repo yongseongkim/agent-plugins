@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""공개 X JSON(fxtwitter/vxtwitter/호출자 번들)을 스레드·인용 트리·미디어 매니페스트가 정규화된 evidence_thread.json으로 변환한다."""
+"""X JSON(fxtwitter/vxtwitter/로컬 세션 정규화 번들)을 스레드·인용 트리·미디어 매니페스트·접근 등급이 정규화된 evidence_thread.json으로 변환한다."""
 from __future__ import annotations
 
 import argparse
@@ -61,12 +61,13 @@ ISO_DATETIME_RE = re.compile(
 
 
 def assert_no_auth_payload(payload: Any) -> None:
-    """공개 번들 전용 도구이므로 쿠키·인증 토큰 키가 포함된 입력은 즉시 거부한다."""
+    """정규화 입력 JSON에 쿠키·인증 토큰 키가 섞여 있으면 즉시 거부한다."""
     if isinstance(payload, dict):
         for key, value in payload.items():
             if str(key).lower() in FORBIDDEN_AUTH_KEYS and value:
                 raise ValueError(
-                    f"Refusing X payload containing credential/cookie field '{key}'; only public posts are supported."
+                    f"Refusing X payload containing credential/cookie field '{key}'; "
+                    "credentials and cookies must never be stored in X JSON payloads."
                 )
             assert_no_auth_payload(value)
     elif isinstance(payload, list):
@@ -423,9 +424,26 @@ def _normalize_single_post(raw: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def _extract_raw_posts(bundle: Any) -> tuple[list[dict[str, Any]], list[str], list[str]]:
+def _extract_access_metadata(bundle: Any) -> tuple[str, bool]:
+    """번들의 접근 등급(public / protected_local_only)과 공개 발행 가능 여부를 추출한다."""
+    if not isinstance(bundle, dict):
+        return "public", True
+    providers = [str(p).strip() for p in (bundle.get("providers") or []) if str(p).strip()]
+    raw_tier = str(bundle.get("accessTier") or "").strip()
+    if (
+        raw_tier == "protected_local_only"
+        or bundle.get("publishable") is False
+        or "twitter_cli_local_session" in providers
+        or bundle.get("source") == "local_session_x_fetch"
+    ):
+        return "protected_local_only", False
+    return "public", True
+
+
+def _extract_raw_posts(bundle: Any) -> tuple[list[dict[str, Any]], list[str], list[str], str, bool]:
     gaps: list[str] = []
     providers: list[str] = []
+    access_tier, publishable = _extract_access_metadata(bundle)
     if isinstance(bundle, list):
         raw_posts = bundle
     elif isinstance(bundle, dict):
@@ -447,7 +465,7 @@ def _extract_raw_posts(bundle: Any) -> tuple[list[dict[str, Any]], list[str], li
         raise TypeError("X input JSON must be an object or array of posts")
     if not raw_posts:
         raise ValueError("X bundle contains no posts")
-    return [item for item in raw_posts if isinstance(item, dict)], providers, gaps
+    return [item for item in raw_posts if isinstance(item, dict)], providers, gaps, access_tier, publishable
 
 
 def _order_thread_posts(posts: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -500,9 +518,9 @@ def build_thread_evidence(
     download_media_dir: Path | None = None,
     timeout: int = 20,
 ) -> dict[str, Any]:
-    """공개 X JSON 번들을 결정론적 evidence_thread.json 구조로 정규화한다."""
+    """X JSON 번들을 결정론적 evidence_thread.json 구조로 정규화한다."""
     assert_no_auth_payload(bundle)
-    raw_posts, providers, gaps = _extract_raw_posts(bundle)
+    raw_posts, providers, gaps, access_tier, publishable = _extract_raw_posts(bundle)
     normalized = [_normalize_single_post(item) for item in raw_posts]
     ordered = _order_thread_posts(normalized)
 
@@ -581,6 +599,10 @@ def build_thread_evidence(
             "knownStatusIds": known_status_ids,
             "gaps": deduped_gaps,
         },
+        "access": {
+            "accessTier": access_tier,
+            "publishable": publishable,
+        },
         "sources": {
             "providers": providers,
         },
@@ -604,17 +626,24 @@ def main() -> None:
     merged_posts: list[dict[str, Any]] = []
     merged_providers: list[str] = []
     merged_gaps: list[str] = []
+    merged_access_tier = "public"
+    merged_publishable = True
     try:
         for path in args.inputs:
             if not path.is_file():
                 raise FileNotFoundError(f"Input JSON not found: {path}")
             raw = json.loads(path.read_text(encoding="utf-8"))
             assert_no_auth_payload(raw)
-            posts, providers, gaps = _extract_raw_posts(raw)
+            posts, providers, gaps, access_tier, publishable = _extract_raw_posts(raw)
             merged_posts.extend(posts)
             merged_providers.extend(providers)
             merged_gaps.extend(gaps)
+            if access_tier == "protected_local_only" or not publishable:
+                merged_access_tier = "protected_local_only"
+                merged_publishable = False
         combined = {
+            "accessTier": merged_access_tier,
+            "publishable": merged_publishable,
             "posts": merged_posts,
             "providers": list(dict.fromkeys(merged_providers)),
             "gaps": list(dict.fromkeys(merged_gaps)),
@@ -632,6 +661,8 @@ def main() -> None:
             json.dumps(
                 {
                     "ok": True,
+                    "accessTier": evidence["access"]["accessTier"],
+                    "publishable": evidence["access"]["publishable"],
                     "rootStatusId": evidence["rootStatusId"],
                     "postCount": evidence["coverage"]["postCount"],
                     "quotedCount": evidence["coverage"]["quotedCount"],

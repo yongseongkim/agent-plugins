@@ -1,7 +1,7 @@
 ---
 name: x-analysis
 description: >-
-  공개 X(Twitter) 게시물·자가 스레드·X Articles·인용 트윗과 첨부·인용 차트 이미지를 쿠키·인증 우회 없이 분석한다.
+  공개 X(Twitter) 게시물·자가 스레드·X Articles·인용 트윗과 첨부·인용 차트 이미지를 기본 공개 전용으로 분석하며, 명시적 허용 시에만 팔로우 중인 잠금 게시물(HTTP 401)에 로컬 세션 폴백을 적용한다.
   스레드·인용 트리 복원, 발화자 귀속 구분, 첨부·인용 이미지 직접 판독, post #N 및 x:<statusId> 인용 검증과 재사용용 analysis.json 생성에 사용한다.
 ---
 
@@ -11,11 +11,16 @@ description: >-
 사용자의 질문으로 분석 범위를 정한다.
 호출자가 지정한 출력 형식과 보관 정책을 따르며, 도메인 분류·DB 적재·노트 저장 같은 후속 처리는 호출자에 맡긴다.
 
-## 공개 접근 경계
+## 접근 경계와 로컬 세션 폴백
 
-- 로그인 쿠키(`auth_token`, `ct0`)나 개인 세션 헤더를 사용하지 않으며, 비공개 계정·CAPTCHA·안티봇 챌린지를 우회하지 않는다.
+- 기본 실행은 비인증 공개 엔드포인트(`fxtwitter`·`vxtwitter`)만 사용하며, 로그인 쿠키(`auth_token`, `ct0`)나 개인 세션 헤더를 쓰지 않는다.
+- 비공개·삭제·속도 제한(`HTTP 401/403/404/429/451`)으로 공개 수집이 차단되면 기본 모드에서는 `status: "blocked"` 결과와 사유를 그대로 보고하고 멈춘다.
+- 사용자가 이미 팔로우 중인 잠금 계정의 글을 로컬에서 직접 확인하겠다고 명시한 경우에 한해 `fetch_public_x.py`에 `--allow-local-session`(필요 시 `--cookie-env <파일>`)을 붙여 `HTTP 401` 응답일 때만 로컬 `twitter-cli` 세션으로 폴백한다.
+  `HTTP 403/404/429/451`, CAPTCHA, 안티봇 챌린지는 `--allow-local-session`을 켜도 우회하지 않고 `status: "blocked"`로 중단한다.
+- **비공개 보관 경계**: 로컬 세션 폴백으로 수집한 결과는 `access.accessTier: "protected_local_only"`와 `access.publishable: false`로 표시한다.
+  호출자는 `publishable: false`인 원문과 첨부 이미지를 공개 웹사이트나 공개 DB에 발행하지 않고 로컬 열람·검토 용도로만 사용한다.
 - `x_evidence.py`는 인증·쿠키 키(`cookies`, `auth_token`, `ct0`, `authorization`, `bearer_token`, `oauth_token`)가 들어 있는 입력을 즉시 거부한다.
-- 비공개·삭제·속도 제한(`HTTP 401/403/404/429/451`)으로 수집이 차단되면 `status: "blocked"` 결과와 사유를 그대로 보고하고 멈춘다.
+  `fetch_public_x.py`는 시크릿 환경변수를 자식 프로세스에만 전달하고 오류 메시지에서 마스킹하며, 정규화 JSON에 쿠키·토큰 값을 기록하지 않는다.
 
 ## 1. 공개 스레드 수집과 정규화 (`evidence_thread.json`)
 
@@ -30,7 +35,13 @@ python3 "$SKILL/scripts/fetch_public_x.py" \
   "https://x.com/syseng_dev/status/1900000000000000002" \
   --out "$RUN/raw_thread.json"
 
-# 2. 하나 이상의 공개 JSON 파일을 스레드·인용 트리·미디어 매니페스트로 정규화한다.
+# (선택) 사용자가 팔로우 중인 잠금 게시물(HTTP 401)에 한해 로컬 세션을 명시 허용할 때만 실행한다.
+# python3 "$SKILL/scripts/fetch_public_x.py" \
+#   "https://x.com/locked_account/status/1900000000000000099" \
+#   --allow-local-session --cookie-env "$HOME/.config/x-local.env" \
+#   --out "$RUN/raw_thread.json"
+
+# 2. 하나 이상의 정규화 JSON 파일을 스레드·인용 트리·미디어 매니페스트로 변환한다.
 python3 "$SKILL/scripts/x_evidence.py" "$RUN/raw_thread.json" \
   --out-dir "$RUN" --download-media
 ```
@@ -66,5 +77,6 @@ python3 "$SKILL/scripts/x_evidence.py" "$RUN/raw_thread.json" \
 python3 "$SKILL/scripts/verify_markdown.py" "$SUMMARY_MD" --evidence "$RUN/evidence_thread.json"
 ```
 
-호출자가 결과를 재사용할 때는 [예시 계약](references/analysis.json)의 필드명(`rootStatusId`, `purpose`, `threadFingerprint`, `coverage`, `sections[]`, `visualChecks[]`, `findings[]`)에 맞춰 `analysis.json`을 저장한다.
+호출자가 결과를 재사용할 때는 [예시 계약](references/analysis.json)의 필드명(`rootStatusId`, `purpose`, `threadFingerprint`, `access`, `coverage`, `sections[]`, `visualChecks[]`, `findings[]`)에 맞춰 `analysis.json`을 저장한다.
+`evidence_thread.json`의 `access.publishable`이 `false`이면 `analysis.json`에도 같은 `access` 값을 그대로 전파한다.
 후속 검토, 도메인 분류, DB 적재와 저장은 호출자에 맡긴다.

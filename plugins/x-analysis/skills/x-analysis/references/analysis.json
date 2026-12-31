@@ -2,6 +2,10 @@
   "rootStatusId": "1900000000000000001",
   "purpose": "Extract release benchmark claims and verify figures in both attached and quoted charts",
   "threadFingerprint": "<inputFingerprint from evidence_thread.json>",
+  "access": {
+    "accessTier": "public",
+    "publishable": true
+  },
   "coverage": {
     "scope": "2-post self-thread plus 1 quoted baseline post",
     "postCount": 2,
