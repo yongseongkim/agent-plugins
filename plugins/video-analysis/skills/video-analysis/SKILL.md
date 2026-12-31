@@ -46,7 +46,7 @@ Before synthesizing, record source context and a continuous chronological fact l
 - Start with the title, duration, and relevant findings from the description and pinned or uploader comments.
 - Split the timeline on changes in topic or action and weight detail by the title, description, chapters, and user question:
   - Collapse low-relevance segments (intros, sponsor reads, channel plugs, banter, outros) to one line with the time range, role, and source, such as `[00:00–00:42] Intro and sponsor read (captions)`.
-  - For core segments (cataloged items, demonstrations, UI parameters, prompts, numbers, or claims relevant to the question), record what was said and shown with source tags (`captions`, `whisper`, `OCR`, `frame`) and mark unresolved visual checks.
+  - For core segments (cataloged items, demonstrations, UI parameters, prompts, numbers, or claims relevant to the question), record what was said and shown with source tags (`captions`, `whisper`, `OCR`, `local-vlm`, `frame`) and mark unresolved visual checks.
 - Check unfamiliar names in Whisper against nearby speech, captions, and on-screen text.
   When a creator's reply names something in a timestamped viewer question, cite both texts and links.
   Use `null` for an unknown scene time, including description-only mentions.
@@ -78,7 +78,12 @@ python3 "$SKILL/scripts/contact_sheet.py" "$VIDEO" --scene-threshold 0.35 \
   --offset 2.5 --cols 2 --rows 5 --out "$RUN/visual"
 ```
 
-Then extract source-resolution frames, with optional normalized `--crop x,y,width,height` (`0..1` from top-left, matching OCR `boundingBox`), only where small UI text, dense prompts, or fast changes need verification:
+When many candidate frames need visual triage or a non-text region (chart, dialog, panel, storefront) needs crop coordinates before opening full images, check `python3 "$SKILL/scripts/local_vlm.py" status --json` first.
+If `status` is `ready` (project-local VLM checkpoint or `.video-analysis/local-vlm.json`, cached `mlx-vlm` on Apple Silicon, pulled `ollama` model on Linux/macOS, or a local OpenAI-compatible server), run `local_vlm.py` (`scan` for candidate filtering, `locate` for normalized `--crop` boxes; see [local-vlm](references/local-vlm.md) for Qwen 3.5, Qwen 4, and Gemma 4 tiers).
+If `status` is `needs-model`, do not download weights without explicit user confirmation of the model size (`recommendedModelDiskGb`) and free disk space (`diskFreeGb`); either ask the user first (proposing `diskFittingModel` when disk space is tight, or saving `local_vlm.py config --disable` if they want to opt out on this machine) or continue directly with `contact_sheet.py` and `inspect_frames.py`.
+If `status` is `disabled` (`~/.config/video-analysis/local-vlm.json` or `VIDEO_ANALYSIS_LOCAL_VLM=off`) or `unavailable`, skip local VLM silently and continue with `contact_sheet.py` and `inspect_frames.py`.
+
+Then extract source-resolution frames, with optional normalized `--crop x,y,width,height` (`0..1` from top-left, matching OCR `boundingBox` or `local_vlm.py locate`), only where small UI text, dense prompts, or fast changes need verification:
 
 ```sh
 python3 "$SKILL/scripts/inspect_frames.py" "$VIDEO" --at 378 380 382 \
@@ -89,7 +94,7 @@ Open the images with an image viewer.
 Compare adjacent frames for motion, sample closer around fast changes, and zoom at source resolution for small labels.
 Even a static shot can contain a UI change.
 Fold verified observations back into the timeline fact log, cite the actual frame time from `frames.json` or `sheets.json`, and preserve signs, decimals, and units.
-Tag a fact `frame` only at a time whose image you opened; text read only from OCR keeps the `OCR` tag.
+Tag a fact `frame` only at a time whose image you opened; text read only from OCR keeps the `OCR` tag, and observations from `local_vlm.py` keep the `local-vlm` tag until confirmed by opening the frame.
 Distinguish what you saw from what you inferred.
 Mark anything unreadable or unavailable as unverified.
 
