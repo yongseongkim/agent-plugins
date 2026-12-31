@@ -9,6 +9,8 @@ YouTube 영상이나 로컬 동영상의 내용을 요약하고, 질문에 답�
 화면 아래 같은 자리에 발표자의 말에 맞춰 글자가 바뀐다면 화면에 입힌 자막일 수 있습니다.
 터미널에 표시된 값이 바뀌었는지 확인할 때는 해당 시각 전후의 원본 프레임을 비교합니다.
 장면 전환이 많거나 대사가 적은 영상은 컷마다 뽑은 프레임을 한 장의 격자 이미지로 모아 전체 흐름을 먼저 훑습니다.
+확인할 프레임이 많거나 글자 없는 UI 영역의 위치가 필요하면 프로젝트 안의 로컬 VLM(`.video-analysis/local-vlm.json`이나 `models/` 체크포인트) 또는 머신 공용 캐시에 준비된 로컬 VLM(Qwen 3.5·Qwen 4·Gemma 4)으로 후보 구간과 크롭 좌표를 먼저 좁힙니다.
+모델이 없거나 저장 공간이 부족한 환경에서는 사용자 확인 없이 대용량 가중치를 내려받지 않고 기본 격자·원본 프레임 경로로 바로 진행하며, `local_vlm.py config --disable`(`~/.config/video-analysis/local-vlm.json`)이나 `VIDEO_ANALYSIS_LOCAL_VLM=off`로 머신 전체에서 로컬 VLM을 끌 수 있습니다.
 작은 UI 글자나 수치가 모호한 구간만 원본 해상도로 잘라 확인합니다.
 
 여행 영상에서 식당에 들렀는지 물었는데 간판만 보이면, 답에도 간판을 확인했다고 적습니다.
@@ -25,7 +27,7 @@ YouTube 영상은 근거가 된 장면부터 열리는 링크를, 로컬 파일�
 에이전트는 질문별 결론과 직접 확인한 장면, 확인하지 못한 점을 작업별 `analysis.json`에 기록합니다.
 
 YouTube 자료 수집에는 yt-dlp, 원본 프레임 추출에는 FFmpeg를 씁니다.
-음성을 로컬에서 직접 전사하는 예시는 Apple Silicon의 MLX Whisper를, 화면 글자를 읽는 예시는 macOS의 Vision을 사용합니다.
+음성을 로컬에서 직접 전사하는 예시는 Apple Silicon의 MLX Whisper를, 화면 글자를 읽는 예시는 macOS의 Vision을, 선택적 1차 장면 선별과 위치 파악은 macOS(`mlx-vlm`)·Linux(`ollama`·vLLM·`llama-server`) 환경의 로컬 VLM(Qwen 3.5·Qwen 4·Gemma 4)을 지원합니다.
 이미 수집한 자막·전사·OCR은 Python 표준 라이브러리만으로 한 타임라인에 모을 수 있습니다.
 
 [플러그인 설치](../README.md#플러그인으로-설치할-때) · [영상 분석 스킬 단독 설치](../README.md#영상-분석-스킬만-설치할-때)

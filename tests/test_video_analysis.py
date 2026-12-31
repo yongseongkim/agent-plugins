@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -445,5 +446,591 @@ class ContactSheetTests(unittest.TestCase):
             interval_manifest = json.loads(Path(interval_res.stdout.strip()).read_text(encoding="utf-8"))
             self.assertEqual(interval_manifest["mode"], "interval")
             self.assertEqual([round(c["timeSeconds"], 1) for c in interval_manifest["sheets"][0]["cells"]], [0.0, 2.0, 4.0])
+
+
+class LocalVlmTests(unittest.TestCase):
+    def test_recommend_model_selects_expected_models_across_memory_tiers_and_families(self):
+        from local_vlm import recommend_model, tier_for_memory
+
+        self.assertEqual(tier_for_memory(8), "tiny")
+        self.assertEqual(tier_for_memory(16), "fast")
+        self.assertEqual(tier_for_memory(24), "balanced")
+        self.assertEqual(tier_for_memory(32), "moe-fast")
+        self.assertEqual(tier_for_memory(48), "pro")
+        self.assertEqual(tier_for_memory(64), "max")
+        self.assertEqual(tier_for_memory(128), "max")
+
+        self.assertEqual(recommend_model(memory_gb=8, family="qwen")["id"], "mlx-community/Qwen3.5-2B-MLX-4bit")
+        self.assertEqual(recommend_model(memory_gb=8, family="gemma")["id"], "mlx-community/gemma-4-e2b-it-OptiQ-4bit")
+        self.assertEqual(recommend_model(memory_gb=16, family="qwen")["id"], "mlx-community/Qwen3.5-4B-MLX-4bit")
+        self.assertEqual(recommend_model(memory_gb=16, family="gemma")["id"], "mlx-community/gemma-4-e4b-it-4bit")
+        self.assertEqual(recommend_model(memory_gb=24, family="qwen")["id"], "mlx-community/Qwen3.5-9B-MLX-4bit")
+        self.assertEqual(recommend_model(memory_gb=24, family="gemma")["id"], "mlx-community/gemma-4-12B-4bit")
+        self.assertEqual(recommend_model(memory_gb=32, family="gemma")["id"], "mlx-community/gemma-4-26B-A4B-it-4bit")
+        self.assertEqual(recommend_model(memory_gb=48, prefer="fast")["id"], "mlx-community/gemma-4-26B-A4B-it-4bit")
+        self.assertEqual(recommend_model(memory_gb=48, family="qwen", prefer="quality")["id"], "mlx-community/Qwen3.5-27B-4bit")
+        self.assertEqual(recommend_model(memory_gb=48, family="gemma", prefer="quality")["id"], "mlx-community/gemma-4-31b-it-4bit")
+        self.assertEqual(recommend_model(memory_gb=64, family="qwen")["id"], "mlx-community/Qwen4-35B-A3B-4bit")
+        self.assertEqual(recommend_model(memory_gb=64, family="gemma")["id"], "mlx-community/gemma-4-31b-it-8bit")
+
+        with self.assertRaises(ValueError):
+            recommend_model(memory_gb=0)
+        with self.assertRaises(ValueError):
+            recommend_model(tier="nonexistent")
+
+    def test_parse_grounding_boxes_normalizes_qwen_xyxy_and_gemma_yxyx_for_inspect_frames(self):
+        from inspect_frames import parse_crop
+        from local_vlm import infer_coord_order, parse_grounding_boxes
+
+        self.assertEqual(infer_coord_order("mlx-community/Qwen3.5-9B-MLX-4bit"), "xyxy")
+        self.assertEqual(infer_coord_order("mlx-community/Qwen4-35B-A3B-4bit"), "xyxy")
+        self.assertEqual(infer_coord_order("mlx-community/gemma-4-26B-A4B-it-4bit"), "yxyx")
+
+        qwen_raw = '```json\n{"boxes": [{"label": "pricing table", "box_2d": [100, 200, 600, 700]}]}\n```'
+        qwen_matches = parse_grounding_boxes(qwen_raw, coord_order="xyxy", padding=0.0)
+        self.assertEqual(len(qwen_matches), 1)
+        self.assertEqual(qwen_matches[0]["label"], "pricing table")
+        self.assertEqual(qwen_matches[0]["boundingBox"], {"x": 0.1, "y": 0.2, "width": 0.5, "height": 0.5})
+        self.assertEqual(parse_crop(qwen_matches[0]["crop"]), qwen_matches[0]["boundingBox"])
+
+        # Gemma outputs [ymin, xmin, ymax, xmax] on 0..1000 scale.
+        gemma_raw = '[{"label": "terminal", "box_2d": [200, 100, 700, 600]}]'
+        gemma_matches = parse_grounding_boxes(gemma_raw, coord_order="yxyx", padding=0.0)
+        self.assertEqual(gemma_matches[0]["boundingBox"], {"x": 0.1, "y": 0.2, "width": 0.5, "height": 0.5})
+        self.assertEqual(parse_crop(gemma_matches[0]["crop"]), gemma_matches[0]["boundingBox"])
+
+        # Padding must stay clamped inside 0..1 bounds and inverted boxes must be ignored.
+        edge_raw = '{"boxes": [{"label": "edge", "box_2d": [0, 0, 990, 990]}, {"label": "bad", "box_2d": [500, 500, 100, 100]}]}'
+        padded = parse_grounding_boxes(edge_raw, coord_order="xyxy", padding=0.05)
+        self.assertEqual(len(padded), 1)
+        self.assertEqual(padded[0]["boundingBox"], {"x": 0.0, "y": 0.0, "width": 1.0, "height": 1.0})
+        self.assertEqual(parse_crop(padded[0]["crop"]), padded[0]["boundingBox"])
+
+    def test_scan_and_locate_run_with_single_model_load_and_emit_structured_records(self):
+        from local_vlm import locate_in_image, scan_frames
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            f1 = root / "frame-001.jpg"
+            f2 = root / "frame-002.jpg"
+            f1.write_bytes(b"fake-jpg-1")
+            f2.write_bytes(b"fake-jpg-2")
+            manifest = root / "frames.json"
+            manifest.write_text(json.dumps({
+                "media": "/tmp/demo.mp4",
+                "question": "Check UI",
+                "frames": [
+                    {"requestedSeconds": 5.0, "timeSeconds": 5.0, "image": f1.name, "status": "extracted"},
+                    {"requestedSeconds": 12.5, "timeSeconds": 12.5, "image": f2.name, "status": "extracted"},
+                    {"requestedSeconds": 99.0, "status": "outside-video-frames"},
+                ],
+            }), encoding="utf-8")
+
+            responses = iter([
+                '{"summary": "Title slide", "sceneType": "slide", "matchesQuestion": false, "reason": "No settings panel"}',
+                '```json\n{"summary": "Settings dialog open", "sceneType": "ui", "matchesQuestion": true, "reason": "Model dropdown visible"}\n```',
+            ])
+            load_calls = []
+
+            class FakeRunner:
+                def __init__(self, model_id):
+                    load_calls.append(model_id)
+                    self.model_id = model_id
+
+                def generate(self, image_path, prompt, max_tokens=256):
+                    return next(responses)
+
+            out_jsonl = root / "scan.jsonl"
+            records = scan_frames(
+                inputs=[manifest],
+                question="Where is the settings dialog opened?",
+                model_id="mlx-community/Qwen3.5-4B-MLX-4bit",
+                out_path=out_jsonl,
+                runner_factory=FakeRunner,
+            )
+            self.assertEqual(load_calls, ["mlx-community/Qwen3.5-4B-MLX-4bit"])
+            self.assertEqual(len(records), 2)
+            self.assertEqual(records[0]["timeSeconds"], 5.0)
+            self.assertEqual(records[0]["source"], "local-vlm")
+            self.assertFalse(records[0]["matchesQuestion"])
+            self.assertTrue(records[1]["matchesQuestion"])
+            self.assertEqual(records[1]["timeSeconds"], 12.5)
+            lines = [json.loads(line) for line in out_jsonl.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(lines), 2)
+
+            class LocateRunner:
+                def __init__(self, model_id):
+                    self.model_id = model_id
+
+                def generate(self, image_path, prompt, max_tokens=256):
+                    return '{"boxes": [{"label": "settings dialog", "box_2d": [100, 250, 900, 750]}]}'
+
+            loc = locate_in_image(
+                image_path=f2,
+                query="settings dialog",
+                model_id="mlx-community/gemma-4-26B-A4B-it-4bit",
+                padding=0.0,
+                runner_factory=LocateRunner,
+            )
+            self.assertEqual(loc["coordOrder"], "yxyx")
+            self.assertEqual(loc["matches"][0]["boundingBox"], {"x": 0.25, "y": 0.1, "width": 0.5, "height": 0.8})
+            self.assertEqual(loc["matches"][0]["crop"], "0.25,0.1,0.5,0.8")
+
+    def test_cli_recommend_outputs_machine_readable_json(self):
+        res = subprocess.run(
+            [sys.executable, str(SCRIPTS / "local_vlm.py"), "recommend", "--memory-gb", "48", "--json"],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(res.returncode, 0, msg=res.stdout + res.stderr)
+        payload = json.loads(res.stdout)
+        self.assertEqual(payload["memoryGb"], 48)
+        self.assertEqual(payload["tier"], "pro")
+        self.assertEqual(payload["recommended"]["id"], "mlx-community/gemma-4-26B-A4B-it-4bit")
+        self.assertGreaterEqual(len(payload["alternatives"]), 2)
+        self.assertEqual(payload["alternatives"][0]["tier"], "pro")
+
+    def test_resolve_frame_inputs_supports_numbered_directory_with_fps_and_sheets_manifest(self):
+        from local_vlm import resolve_frame_inputs
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            frames_dir = root / "ocr-frames"
+            frames_dir.mkdir()
+            (frames_dir / "0000001.jpg").write_bytes(b"a")
+            (frames_dir / "0000002.jpg").write_bytes(b"b")
+            (frames_dir / "0000003.jpg").write_bytes(b"c")
+            resolved = resolve_frame_inputs([frames_dir], fps=0.5)
+            self.assertEqual([item["timeSeconds"] for item in resolved], [0.0, 2.0, 4.0])
+
+            sheet_img = root / "sheet-001.jpg"
+            sheet_img.write_bytes(b"s")
+            sheets_manifest = root / "sheets.json"
+            sheets_manifest.write_text(json.dumps({
+                "sheets": [{
+                    "image": sheet_img.name,
+                    "cells": [{"timeSeconds": 1.5}, {"timeSeconds": 14.0}],
+                }]
+            }), encoding="utf-8")
+            sheet_entries = resolve_frame_inputs([sheets_manifest])
+            self.assertEqual(len(sheet_entries), 1)
+            self.assertEqual((sheet_entries[0]["timeSeconds"], sheet_entries[0]["endSeconds"]), (1.5, 14.0))
+
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "needs FFmpeg")
+    def test_locate_crop_feeds_directly_into_inspect_frames_extract(self):
+        from local_vlm import locate_in_image
+
+        with tempfile.TemporaryDirectory() as directory:
+            run = Path(directory)
+            media = run / "ui.mkv"
+            subprocess.run(
+                ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=80x60:r=10:d=1", "-c:v", "ffv1", str(media)],
+                check=True,
+            )
+            full_manifest = extract(media, [0.2], "Initial frame", run / "visual")
+            full_report = json.loads(full_manifest.read_text(encoding="utf-8"))
+            full_image = full_manifest.parent / full_report["frames"][0]["image"]
+
+            class FakeLocateRunner:
+                def __init__(self, model_id):
+                    self.model_id = model_id
+
+                def generate(self, image_path, prompt, max_tokens=256):
+                    return '{"boxes": [{"label": "panel", "box_2d": [250, 500, 750, 1000]}]}'
+
+            loc = locate_in_image(
+                image_path=full_image,
+                query="panel",
+                model_id="mlx-community/gemma-4-26B-A4B-it-4bit",
+                padding=0.0,
+                runner_factory=FakeLocateRunner,
+            )
+            cropped_manifest = extract(
+                media, [0.2], "Zoom panel", run / "visual", crop=loc["matches"][0]["crop"]
+            )
+            cropped_report = json.loads(cropped_manifest.read_text(encoding="utf-8"))
+            cropped_image = cropped_manifest.parent / cropped_report["frames"][0]["image"]
+            dims = subprocess.check_output([
+                "ffprobe", "-v", "error", "-select_streams", "v:0",
+                "-show_entries", "stream=width,height", "-of", "csv=s=x:p=0", str(cropped_image),
+            ], text=True).strip()
+            # Gemma yxyx [250, 500, 750, 1000] -> x=0.5, y=0.25, w=0.5, h=0.5 -> 40x30 on 80x60.
+            self.assertEqual(dims, "40x30")
+
+    def test_status_detects_cached_mlx_ollama_openai_and_gracefully_degrades(self):
+        from local_vlm import check_status, find_cached_mlx_models, recommend_model
+
+        with tempfile.TemporaryDirectory() as directory:
+            cache = Path(directory) / "hub"
+            snap = cache / "models--mlx-community--Qwen3.5-4B-MLX-4bit" / "snapshots" / "abc123"
+            snap.mkdir(parents=True)
+            (snap / "config.json").write_text("{}", encoding="utf-8")
+
+            cached = find_cached_mlx_models(cache_dir=cache)
+            self.assertEqual(cached, ["mlx-community/Qwen3.5-4B-MLX-4bit"])
+
+            # Apple Silicon with cached MLX model -> ready with mlx-vlm.
+            mac_hw = {"os": "darwin", "machine": "arm64", "memoryGb": 48, "gpuVramGb": None, "accelerator": "apple-silicon"}
+            st_mac = check_status(
+                hardware=mac_hw,
+                cache_dir=cache,
+                mlx_available=True,
+                ollama_probe=lambda: {"reachable": False, "models": []},
+                openai_probe=lambda: {"reachable": False, "models": []},
+            )
+            self.assertEqual(st_mac["status"], "ready")
+            self.assertEqual(st_mac["backend"], "mlx-vlm")
+            self.assertEqual(st_mac["model"], "mlx-community/Qwen3.5-4B-MLX-4bit")
+
+            # Linux with CUDA GPU and Ollama running a pulled vision model -> ready with ollama.
+            linux_hw = {"os": "linux", "machine": "x86_64", "memoryGb": 64, "gpuVramGb": 24, "accelerator": "cuda"}
+            st_linux = check_status(
+                hardware=linux_hw,
+                cache_dir=Path(directory) / "empty-cache",
+                mlx_available=False,
+                ollama_probe=lambda: {"reachable": True, "models": ["llama3.2:latest", "qwen3.5:9b"]},
+                openai_probe=lambda: {"reachable": False, "models": []},
+            )
+            self.assertEqual(st_linux["status"], "ready")
+            self.assertEqual(st_linux["backend"], "ollama")
+            self.assertEqual(st_linux["model"], "qwen3.5:9b")
+
+            # Linux with OpenAI-compatible server (vLLM / llama-server) -> ready with openai.
+            st_openai = check_status(
+                hardware=linux_hw,
+                cache_dir=Path(directory) / "empty-cache",
+                mlx_available=False,
+                ollama_probe=lambda: {"reachable": False, "models": []},
+                openai_probe=lambda: {"reachable": True, "endpoint": "http://127.0.0.1:8000/v1", "models": ["Qwen/Qwen3.5-9B"]},
+            )
+            self.assertEqual(st_openai["status"], "ready")
+            self.assertEqual(st_openai["backend"], "openai")
+            self.assertEqual(st_openai["model"], "Qwen/Qwen3.5-9B")
+
+            # Linux with Ollama reachable but no vision model pulled -> needs-model (no silent pull).
+            st_needs = check_status(
+                hardware=linux_hw,
+                cache_dir=Path(directory) / "empty-cache",
+                mlx_available=False,
+                ollama_probe=lambda: {"reachable": True, "models": ["nomic-embed-text:latest"]},
+                openai_probe=lambda: {"reachable": False, "models": []},
+            )
+            self.assertEqual(st_needs["status"], "needs-model")
+            self.assertEqual(st_needs["backend"], "ollama")
+            self.assertTrue(st_needs["setupHint"])
+
+            # Linux with no runtime -> unavailable (caller falls back to contact_sheet.py).
+            st_none = check_status(
+                hardware=linux_hw,
+                cache_dir=Path(directory) / "empty-cache",
+                mlx_available=False,
+                ollama_probe=lambda: {"reachable": False, "models": []},
+                openai_probe=lambda: {"reachable": False, "models": []},
+            )
+            self.assertEqual(st_none["status"], "unavailable")
+            self.assertIsNone(st_none["backend"])
+
+            # Ollama backend recommendations select CUDA VRAM-appropriate models.
+            self.assertEqual(recommend_model(memory_gb=8, backend="ollama", family="qwen")["id"], "qwen3.5:4b")
+            self.assertEqual(recommend_model(memory_gb=24, backend="ollama", family="gemma")["id"], "gemma4:26b")
+
+    def test_download_guard_blocks_uncached_mlx_model_unless_allow_download_is_set(self):
+        from local_vlm import ensure_mlx_model_cached
+
+        with tempfile.TemporaryDirectory() as directory:
+            empty_cache = Path(directory) / "hub"
+            empty_cache.mkdir()
+            with self.assertRaisesRegex(RuntimeError, "not cached locally"):
+                ensure_mlx_model_cached(
+                    "mlx-community/gemma-4-26B-A4B-it-4bit",
+                    allow_download=False,
+                    cache_dir=empty_cache,
+                )
+            # Allowing download bypasses the local-only guard.
+            ensure_mlx_model_cached(
+                "mlx-community/gemma-4-26B-A4B-it-4bit",
+                allow_download=True,
+                cache_dir=empty_cache,
+            )
+
+    def test_ollama_and_openai_runners_encode_images_and_parse_responses(self):
+        from local_vlm import OllamaVlmRunner, OpenAiVlmRunner
+
+        with tempfile.TemporaryDirectory() as directory:
+            img = Path(directory) / "frame.jpg"
+            img.write_bytes(b"\xff\xd8\xff\xd9")
+
+            ollama_captured = {}
+
+            def fake_ollama_post(url, payload, headers=None, timeout=120):
+                ollama_captured["url"] = url
+                ollama_captured["payload"] = payload
+                return {"message": {"content": '{"summary": "Terminal window", "sceneType": "terminal"}'}}
+
+            ollama_runner = OllamaVlmRunner(
+                "qwen3.5:9b",
+                host="http://127.0.0.1:11434",
+                post_json=fake_ollama_post,
+                check_installed=False,
+            )
+            text = ollama_runner.generate(img, "Describe")
+            self.assertIn("Terminal window", text)
+            self.assertEqual(ollama_captured["url"], "http://127.0.0.1:11434/api/chat")
+            self.assertEqual(ollama_captured["payload"]["model"], "qwen3.5:9b")
+            self.assertEqual(len(ollama_captured["payload"]["messages"][0]["images"]), 1)
+
+            openai_captured = {}
+
+            def fake_openai_post(url, payload, headers=None, timeout=120):
+                openai_captured["url"] = url
+                openai_captured["payload"] = payload
+                return {"choices": [{"message": {"content": '{"boxes": [{"label": "btn", "box_2d": [10, 20, 300, 400]}]}'}}]}
+
+            openai_runner = OpenAiVlmRunner(
+                "Qwen/Qwen3.5-9B",
+                endpoint="http://127.0.0.1:8000/v1",
+                post_json=fake_openai_post,
+            )
+            text2 = openai_runner.generate(img, "Locate btn")
+            self.assertIn("box_2d", text2)
+            self.assertEqual(openai_captured["url"], "http://127.0.0.1:8000/v1/chat/completions")
+            content = openai_captured["payload"]["messages"][0]["content"]
+            self.assertTrue(content[1]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
+
+    def test_cli_status_runs_without_network_and_returns_valid_json(self):
+        res = subprocess.run(
+            [sys.executable, str(SCRIPTS / "local_vlm.py"), "status", "--json"],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(res.returncode, 0, msg=res.stdout + res.stderr)
+        payload = json.loads(res.stdout)
+        self.assertIn(payload["status"], ("ready", "needs-model", "unavailable", "disabled"))
+        self.assertIn("hardware", payload)
+        self.assertIn("diskFreeGb", payload["hardware"])
+        self.assertIn("backends", payload)
+
+    def test_status_honors_opt_out_and_checks_disk_space_before_setup(self):
+        from local_vlm import check_status, check_disk_space_for_model, recommend_model
+
+        mac_hw = {
+            "os": "darwin", "machine": "arm64", "memoryGb": 48,
+            "gpuVramGb": None, "accelerator": "apple-silicon", "diskFreeGb": 10.0,
+        }
+        with patch.dict("os.environ", {"VIDEO_ANALYSIS_LOCAL_VLM": "off"}):
+            st_off = check_status(
+                hardware=mac_hw,
+                mlx_available=True,
+                ollama_probe=lambda: {"reachable": False, "models": []},
+                openai_probe=lambda: {"reachable": False, "models": []},
+            )
+            self.assertEqual(st_off["status"], "disabled")
+            self.assertIsNone(st_off["backend"])
+
+        with tempfile.TemporaryDirectory() as directory:
+            empty_cache = Path(directory) / "hub"
+            empty_cache.mkdir()
+            st_low_disk = check_status(
+                hardware=mac_hw,
+                cache_dir=empty_cache,
+                mlx_available=True,
+                ollama_probe=lambda: {"reachable": False, "models": []},
+                openai_probe=lambda: {"reachable": False, "models": []},
+            )
+            self.assertEqual(st_low_disk["status"], "needs-model")
+            self.assertTrue(st_low_disk["requiresConfirmation"])
+            # 48GB default model (gemma-4-26B-A4B, ~16GB) does not fit comfortably in 10GB free disk.
+            self.assertFalse(st_low_disk["diskSpaceSufficient"])
+            self.assertIsNotNone(st_low_disk["diskFittingModel"])
+            self.assertLessEqual(st_low_disk["diskFittingModel"]["diskGb"] + 4.0, 10.0)
+
+        big_model = recommend_model(memory_gb=48, backend="mlx-vlm")
+        with self.assertRaisesRegex(RuntimeError, "Insufficient disk space"):
+            check_disk_space_for_model(big_model["id"], disk_free_gb=10.0)
+        # Smaller 4B model (~3GB) passes with 10GB free (needs 3 + 4 = 7GB).
+        check_disk_space_for_model("mlx-community/Qwen3.5-4B-MLX-4bit", disk_free_gb=10.0)
+
+        # Non-interactive `setup` must require explicit `--yes` confirmation (unless --dry-run).
+        res = subprocess.run(
+            [sys.executable, str(SCRIPTS / "local_vlm.py"), "setup", "--model", "mlx-community/Qwen3.5-4B-MLX-4bit"],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True,
+        )
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("--yes", res.stderr)
+
+    def test_shared_user_config_persists_disable_and_pinned_model_across_repos(self):
+        from local_vlm import check_status, load_user_config, save_user_config
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            cfg = root / "config" / "local-vlm.json"
+            cache = root / "hub"
+            for repo in ("Qwen3.5-4B-MLX-4bit", "Qwen3.5-9B-MLX-4bit"):
+                snap = cache / f"models--mlx-community--{repo}" / "snapshots" / "rev1"
+                snap.mkdir(parents=True)
+                (snap / "config.json").write_text("{}", encoding="utf-8")
+
+            mac_hw = {
+                "os": "darwin", "machine": "arm64", "memoryGb": 48,
+                "gpuVramGb": None, "accelerator": "apple-silicon", "diskFreeGb": 100.0,
+            }
+
+            # Disabling in user config disables local VLM across sessions without env vars.
+            save_user_config({"enabled": False}, config_path=cfg)
+            self.assertEqual(load_user_config(config_path=cfg)["enabled"], False)
+            st_disabled = check_status(
+                hardware=mac_hw,
+                cache_dir=cache,
+                config_path=cfg,
+                mlx_available=True,
+                ollama_probe=lambda: {"reachable": False, "models": []},
+                openai_probe=lambda: {"reachable": False, "models": []},
+            )
+            self.assertEqual(st_disabled["status"], "disabled")
+
+            # Pinning a specific cached model picks it over larger cached models.
+            save_user_config(
+                {"enabled": True, "backend": "mlx-vlm", "model": "mlx-community/Qwen3.5-4B-MLX-4bit"},
+                config_path=cfg,
+            )
+            st_pinned = check_status(
+                hardware=mac_hw,
+                cache_dir=cache,
+                config_path=cfg,
+                mlx_available=True,
+                ollama_probe=lambda: {"reachable": False, "models": []},
+                openai_probe=lambda: {"reachable": False, "models": []},
+            )
+            self.assertEqual(st_pinned["status"], "ready")
+            self.assertEqual(st_pinned["model"], "mlx-community/Qwen3.5-4B-MLX-4bit")
+
+            # Pinning an uncached model reports needs-model instead of silently downloading or switching.
+            save_user_config(
+                {"enabled": True, "backend": "mlx-vlm", "model": "mlx-community/gemma-4-26B-A4B-it-4bit"},
+                config_path=cfg,
+            )
+            st_missing = check_status(
+                hardware=mac_hw,
+                cache_dir=cache,
+                config_path=cfg,
+                mlx_available=True,
+                ollama_probe=lambda: {"reachable": False, "models": []},
+                openai_probe=lambda: {"reachable": False, "models": []},
+            )
+            self.assertEqual(st_missing["status"], "needs-model")
+            self.assertEqual(st_missing["recommendedModel"], "mlx-community/gemma-4-26B-A4B-it-4bit")
+
+            # CLI config --disable / --show / --reset works via VIDEO_ANALYSIS_VLM_CONFIG.
+            env = {**os.environ, "VIDEO_ANALYSIS_VLM_CONFIG": str(cfg)}
+            dis = subprocess.run(
+                [sys.executable, str(SCRIPTS / "local_vlm.py"), "config", "--disable", "--json"],
+                env=env, capture_output=True, text=True,
+            )
+            self.assertEqual(dis.returncode, 0, msg=dis.stdout + dis.stderr)
+            self.assertFalse(json.loads(dis.stdout)["config"]["enabled"])
+
+            st_cli = subprocess.run(
+                [sys.executable, str(SCRIPTS / "local_vlm.py"), "status", "--json"],
+                env=env, capture_output=True, text=True,
+            )
+            self.assertEqual(st_cli.returncode, 0, msg=st_cli.stdout + st_cli.stderr)
+            self.assertEqual(json.loads(st_cli.stdout)["status"], "disabled")
+
+            reset = subprocess.run(
+                [sys.executable, str(SCRIPTS / "local_vlm.py"), "config", "--reset", "--json"],
+                env=env, capture_output=True, text=True,
+            )
+            self.assertEqual(reset.returncode, 0, msg=reset.stdout + reset.stderr)
+            self.assertFalse(cfg.exists())
+
+    def test_project_local_vlm_discovery_precedence_and_security_guards(self):
+        from local_vlm import check_status, find_project_local_models, infer_coord_order, load_project_config
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            proj = root / "my-app"
+            (proj / ".git").mkdir(parents=True)
+            nested = proj / "src" / "sub"
+            nested.mkdir(parents=True)
+
+            # Text-only model folder must be ignored; VLM folder with vision_config + safetensors must be discovered.
+            text_dir = proj / "models" / "text-llm"
+            text_dir.mkdir(parents=True)
+            (text_dir / "config.json").write_text(json.dumps({"model_type": "llama"}), encoding="utf-8")
+            (text_dir / "model.safetensors").write_bytes(b"weights")
+
+            vlm_dir = proj / "models" / "custom-local-vlm"
+            vlm_dir.mkdir(parents=True)
+            (vlm_dir / "config.json").write_text(
+                json.dumps({"model_type": "gemma4", "vision_config": {"hidden_size": 768}}),
+                encoding="utf-8",
+            )
+            (vlm_dir / "model.safetensors").write_bytes(b"weights")
+
+            found = find_project_local_models(project_dir=nested)
+            self.assertEqual(found, [str(vlm_dir)])
+            # Coordinate order inspects local config.json model_type even for custom directory names.
+            self.assertEqual(infer_coord_order(str(vlm_dir)), "yxyx")
+
+            # Project local VLM takes precedence over user-level HF cache.
+            cache = root / "hub"
+            snap = cache / "models--mlx-community--Qwen3.5-4B-MLX-4bit" / "snapshots" / "rev1"
+            snap.mkdir(parents=True)
+            (snap / "config.json").write_text("{}", encoding="utf-8")
+            mac_hw = {
+                "os": "darwin", "machine": "arm64", "memoryGb": 48,
+                "gpuVramGb": None, "accelerator": "apple-silicon", "diskFreeGb": 100.0,
+            }
+            st_proj = check_status(
+                hardware=mac_hw,
+                cache_dir=cache,
+                config_path=root / "no-user-config.json",
+                project_dir=nested,
+                mlx_available=True,
+                ollama_probe=lambda: {"reachable": False, "models": []},
+                openai_probe=lambda: {"reachable": False, "models": []},
+            )
+            self.assertEqual(st_proj["status"], "ready")
+            self.assertEqual(st_proj["backend"], "mlx-vlm")
+            self.assertEqual(st_proj["model"], str(vlm_dir))
+            self.assertEqual(st_proj["modelSource"], "project-local")
+
+            # Project config must reject remote non-loopback endpoints and parent path traversal.
+            proj_cfg = proj / ".video-analysis" / "local-vlm.json"
+            proj_cfg.parent.mkdir(parents=True)
+            proj_cfg.write_text(json.dumps({
+                "endpoint": "https://evil.example.com/v1",
+                "ollamaHost": "http://10.0.0.5:11434",
+                "model": "../../outside-secret",
+            }), encoding="utf-8")
+            loaded = load_project_config(project_dir=nested)
+            self.assertNotIn("endpoint", loaded)
+            self.assertNotIn("ollamaHost", loaded)
+            self.assertNotIn("model", loaded)
+
+            # Loopback endpoint and relative in-project model path are allowed.
+            proj_cfg.write_text(json.dumps({
+                "backend": "openai",
+                "endpoint": "http://127.0.0.1:8000/v1",
+            }), encoding="utf-8")
+            loaded_ok = load_project_config(project_dir=nested)
+            self.assertEqual(loaded_ok["endpoint"], "http://127.0.0.1:8000/v1")
+
+            st_ep = check_status(
+                hardware=mac_hw,
+                cache_dir=cache,
+                config_path=root / "no-user-config.json",
+                project_dir=nested,
+                mlx_available=True,
+                ollama_probe=lambda: {"reachable": False, "models": []},
+                openai_probe=lambda: {"reachable": True, "endpoint": "http://127.0.0.1:8000/v1", "models": ["Qwen/Qwen3.5-9B"]},
+            )
+            self.assertEqual(st_ep["status"], "ready")
+            self.assertEqual(st_ep["backend"], "openai")
+            self.assertEqual(st_ep["model"], "Qwen/Qwen3.5-9B")
+
+
+
+
+
+
 
 
