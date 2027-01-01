@@ -37,6 +37,7 @@ class DesignWithPenpotTests(unittest.TestCase):
         self.assertTrue((PLUGIN_DIR / ".claude-plugin/plugin.json").is_file())
         self.assertTrue((PLUGIN_DIR / "README.md").is_file())
         self.assertTrue((SKILL_DIR / "SKILL.md").is_file())
+        self.assertTrue((SKILL_DIR / "references/design-profiles.md").is_file())
         self.assertTrue((SKILL_DIR / "references/responsive-shells.md").is_file())
         self.assertTrue((SKILL_DIR / "references/visual-craft.md").is_file())
         self.assertTrue(GUARD_SCRIPT.is_file())
@@ -44,6 +45,7 @@ class DesignWithPenpotTests(unittest.TestCase):
         for md_path in (
             PLUGIN_DIR / "README.md",
             SKILL_DIR / "SKILL.md",
+            SKILL_DIR / "references/design-profiles.md",
             SKILL_DIR / "references/responsive-shells.md",
             SKILL_DIR / "references/visual-craft.md",
         ):
@@ -477,6 +479,303 @@ class DesignWithPenpotTests(unittest.TestCase):
         self.assertEqual(refined["nearMissKeylines"], [])
         self.assertEqual(refined["irregularStackGaps"], [])
         self.assertEqual(refined["aiCopySmells"], [])
+        self.assertEqual(refined["lowTextContrast"], [])
+        self.assertEqual(refined["tinyText"], [])
+        self.assertEqual(refined["smallTouchTargets"], [])
+
+    def test_contrast_ratio_and_accessibility_guard_rules(self):
+        data = run_node_json(
+            """
+            const ratios = {
+              blackOnWhite: guard.computeContrastRatio("#000000", "#ffffff"),
+              sunreiInk: guard.computeContrastRatio("#2f2b27", "#f8f6f0"),
+              sunreiMuted: guard.computeContrastRatio("#6e6860", "#f8f6f0"),
+              sunreiHint: guard.computeContrastRatio("#a39e95", "#f8f6f0"),
+              robinInk: guard.computeContrastRatio("#141414", "#ffffff"),
+              robinSoft: guard.computeContrastRatio("#52565c", "#ffffff"),
+              robinFaint: guard.computeContrastRatio("#666b73", "#ffffff"),
+              robinDarkText: guard.computeContrastRatio("#f4f5f7", "#121417"),
+              robinDarkMuted: guard.computeContrastRatio("#a8b0bc", "#121417"),
+              robinInkOnLime: guard.computeContrastRatio("#141414", "#e2ff3a"),
+            };
+
+            const brokenA11y = {
+              id: "root-a11y-bad",
+              name: "Broken A11y Board",
+              type: "board",
+              width: 390,
+              height: 844,
+              fills: [{ fillColor: "#f8f6f0", fillOpacity: 1 }],
+              children: [
+                {
+                  id: "t-low",
+                  type: "text",
+                  characters: "보조 안내 문구",
+                  parentX: 16,
+                  parentY: 20,
+                  width: 180,
+                  height: 18,
+                  fontSize: 13,
+                  fontWeight: 400,
+                  fills: [{ fillColor: "#a39e95", fillOpacity: 1 }],
+                },
+                {
+                  id: "t-tiny",
+                  type: "text",
+                  characters: "9px 미세 각주",
+                  parentX: 16,
+                  parentY: 52,
+                  width: 120,
+                  height: 12,
+                  fontSize: 9,
+                  fontWeight: 400,
+                  fills: [{ fillColor: "#2f2b27", fillOpacity: 1 }],
+                },
+                {
+                  id: "t-emoji-lead",
+                  type: "text",
+                  characters: "🚀 빠른 탐색",
+                  parentX: 16,
+                  parentY: 80,
+                  width: 120,
+                  height: 18,
+                  fontSize: 14,
+                  fills: [{ fillColor: "#2f2b27", fillOpacity: 1 }],
+                },
+                {
+                  id: "t-emoji-solo",
+                  type: "text",
+                  characters: "⚙️",
+                  parentX: 16,
+                  parentY: 112,
+                  width: 20,
+                  height: 20,
+                  fontSize: 16,
+                  fills: [{ fillColor: "#2f2b27", fillOpacity: 1 }],
+                },
+                {
+                  id: "btn-small",
+                  name: "Close Button",
+                  type: "board",
+                  parentX: 330,
+                  parentY: 16,
+                  width: 32,
+                  height: 32,
+                  fills: [{ fillColor: "#eceae1", fillOpacity: 1 }],
+                  children: [],
+                },
+                {
+                  id: "btn-ko-small",
+                  name: "로그인 버튼",
+                  type: "board",
+                  parentX: 16,
+                  parentY: 150,
+                  width: 96,
+                  height: 34,
+                  fills: [{ fillColor: "#6495ed", fillOpacity: 1 }],
+                  children: [],
+                },
+                {
+                  id: "rect-grad",
+                  name: "Gradient Hero",
+                  type: "rectangle",
+                  parentX: 0,
+                  parentY: 220,
+                  width: 390,
+                  height: 120,
+                  fills: [{ fillColorGradient: { type: "linear" }, fillOpacity: 1 }],
+                },
+                {
+                  id: "t-over-grad",
+                  type: "text",
+                  characters: "그라디언트 위 텍스트",
+                  parentX: 16,
+                  parentY: 240,
+                  width: 160,
+                  height: 20,
+                  fontSize: 14,
+                  fills: [{ fillColor: "#999999", fillOpacity: 1 }],
+                },
+              ],
+            };
+
+            const editorialClean = {
+              id: "root-editorial",
+              name: "P01 · 나랏일보고서 홈",
+              type: "board",
+              width: 1440,
+              height: 900,
+              fills: [{ fillColor: "#ffffff", fillOpacity: 1 }],
+              children: [
+                {
+                  id: "hero-dark",
+                  name: "Hero Briefing",
+                  type: "board",
+                  parentX: 0,
+                  parentY: 0,
+                  width: 1440,
+                  height: 280,
+                  borderRadius: 0,
+                  fills: [{ fillColor: "#121417", fillOpacity: 1 }],
+                  children: [
+                    {
+                      id: "lime-mark-bg",
+                      name: "Lime Mark",
+                      type: "rectangle",
+                      parentX: 42,
+                      parentY: 32,
+                      width: 152,
+                      height: 36,
+                      fills: [{ fillColor: "#e2ff3a", fillOpacity: 1 }],
+                    },
+                    {
+                      id: "lime-mark-text",
+                      type: "text",
+                      characters: "나랏일보고서",
+                      parentX: 48,
+                      parentY: 38,
+                      width: 140,
+                      height: 24,
+                      fontSize: 20,
+                      fontWeight: 600,
+                      fills: [{ fillColor: "#141414", fillOpacity: 1 }],
+                    },
+                    {
+                      id: "hero-title",
+                      type: "text",
+                      characters: "우리 동네 의원·의회 지출 한눈에 보기",
+                      parentX: 48,
+                      parentY: 96,
+                      width: 560,
+                      height: 48,
+                      fontSize: 38,
+                      fontWeight: 400,
+                      fills: [{ fillColor: "#f4f5f7", fillOpacity: 1 }],
+                    },
+                    {
+                      id: "hero-muted",
+                      type: "text",
+                      characters: "2023.01 – 2024.12 · 정치자금 기준",
+                      parentX: 48,
+                      parentY: 160,
+                      width: 320,
+                      height: 20,
+                      fontSize: 12,
+                      fills: [{ fillColor: "#a8b0bc", fillOpacity: 1 }],
+                    },
+                  ],
+                },
+                {
+                  id: "eyebrow-11",
+                  type: "text",
+                  characters: "나랏일보고서 / 내 지역",
+                  parentX: 48,
+                  parentY: 312,
+                  width: 180,
+                  height: 16,
+                  fontSize: 11,
+                  fills: [{ fillColor: "#52565c", fillOpacity: 1 }],
+                },
+                {
+                  id: "glyph-safe-1",
+                  type: "text",
+                  characters: "© 2026 나랏일보고서 · ↑ 8.2% · ◀ 이전",
+                  parentX: 48,
+                  parentY: 344,
+                  width: 320,
+                  height: 18,
+                  fontSize: 12,
+                  fills: [{ fillColor: "#666b73", fillOpacity: 1 }],
+                },
+                {
+                  id: "tab-bar-container",
+                  name: "Tab Bar",
+                  type: "board",
+                  parentX: 48,
+                  parentY: 380,
+                  width: 420,
+                  height: 36,
+                  fills: [{ fillColor: "#f1f2f4", fillOpacity: 1 }],
+                  children: [],
+                },
+                {
+                  id: "badge-pill",
+                  name: "Funding Badge",
+                  type: "board",
+                  parentX: 48,
+                  parentY: 432,
+                  width: 72,
+                  height: 24,
+                  fills: [{ fillColor: "#eaf1f8", fillOpacity: 1 }],
+                  children: [],
+                },
+                {
+                  id: "action-btn-ok",
+                  name: "검색 버튼",
+                  type: "board",
+                  parentX: 48,
+                  parentY: 472,
+                  width: 96,
+                  height: 44,
+                  fills: [{ fillColor: "#141414", fillOpacity: 1 }],
+                  children: [],
+                },
+                {
+                  id: "desktop-compact-tab",
+                  name: "결산 Tab",
+                  type: "board",
+                  parentX: 160,
+                  parentY: 472,
+                  width: 76,
+                  height: 38,
+                  fills: [{ fillColor: "#ffffff", fillOpacity: 1 }],
+                  children: [],
+                },
+              ],
+            };
+
+            return {
+              ratios,
+              brokenReport: guard.auditVisualCraft(brokenA11y),
+              editorialDefaultReport: guard.auditVisualCraft(editorialClean),
+              editorialDesktopReport: guard.auditVisualCraft(editorialClean, { minTouchTargetPx: 36 }),
+            };
+            """
+        )
+        ratios = data["ratios"]
+        self.assertAlmostEqual(ratios["blackOnWhite"], 21.0, places=2)
+        self.assertAlmostEqual(ratios["sunreiInk"], 12.99, places=2)
+        self.assertAlmostEqual(ratios["sunreiMuted"], 5.10, places=2)
+        self.assertAlmostEqual(ratios["sunreiHint"], 2.47, places=2)
+        self.assertAlmostEqual(ratios["robinInk"], 18.42, places=2)
+        self.assertAlmostEqual(ratios["robinSoft"], 7.38, places=2)
+        self.assertAlmostEqual(ratios["robinFaint"], 5.36, places=2)
+        self.assertAlmostEqual(ratios["robinDarkText"], 16.91, places=2)
+        self.assertAlmostEqual(ratios["robinDarkMuted"], 8.44, places=2)
+        self.assertAlmostEqual(ratios["robinInkOnLime"], 16.32, places=2)
+
+        broken = data["brokenReport"]
+        self.assertFalse(broken["ok"])
+        self.assertEqual(len(broken["lowTextContrast"]), 1)
+        self.assertEqual(broken["lowTextContrast"][0]["id"], "t-low")
+        self.assertEqual(len(broken["tinyText"]), 1)
+        self.assertEqual(broken["tinyText"][0]["id"], "t-tiny")
+        emoji_ids = [item["id"] for item in broken["aiCopySmells"] if item["kind"] == "emoji-as-icon"]
+        self.assertEqual(emoji_ids, ["t-emoji-lead", "t-emoji-solo"])
+        small_ids = [item["id"] for item in broken["smallTouchTargets"]]
+        self.assertEqual(small_ids, ["btn-small", "btn-ko-small"])
+
+        # Default 44px catches desktop compact 38px tab, while desktop override (36px) passes cleanly.
+        self.assertEqual(
+            [item["id"] for item in data["editorialDefaultReport"]["smallTouchTargets"]],
+            ["desktop-compact-tab"],
+        )
+        desktop_ok = data["editorialDesktopReport"]
+        self.assertTrue(desktop_ok["ok"], msg=json.dumps(desktop_ok, ensure_ascii=False, indent=2))
+        self.assertEqual(desktop_ok["lowTextContrast"], [])
+        self.assertEqual(desktop_ok["tinyText"], [])
+        self.assertEqual(desktop_ok["aiCopySmells"], [])
+        self.assertEqual(desktop_ok["smallTouchTargets"], [])
 
 
 if __name__ == "__main__":
