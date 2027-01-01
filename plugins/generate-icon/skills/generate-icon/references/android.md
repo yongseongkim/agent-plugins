@@ -5,7 +5,7 @@ Android Adaptive Icon, Material You 단색 테마 아이콘, 레거시 mipmap PN
 ## VectorDrawable 원본과 음각 규칙을 지킨다
 
 - `res/drawable/ic_launcher_foreground.xml`을 `VectorDrawable`(`108dp × 108dp`, `<aapt:attr>` 그라데이션, minSdk 24+) 원본으로 두고, `res/mipmap-anydpi-v26/ic_launcher.xml`과 `ic_launcher_round.xml`이 이 파일을 참조하게 한다.
-- Adaptive Icon(`108dp × 108dp`)의 중앙 안전 영역(`21..87`, `66dp × 66dp`) 안에 핵심 요소를 맞춰 스퀘클(squircle)·원형·둥근 사각형 런처 마스크에서 잘리지 않게 한다.
+- Adaptive Icon(`108dp × 108dp`)의 중앙 안전 영역(`21..87`, `66dp × 66dp`) 안에 핵심 요소를 맞춰 스쿼클(squircle)·원형·둥근 사각형 런처 마스크에서 잘리지 않게 한다.
 - **음각 요소는 흰색 덧칠을 금지하고 `android:fillType="evenOdd"` 또는 도형 차집합(boolean difference)으로 투명하게 뚫는다.**
   Android 13+ Material You 단색 테마 아이콘(`res/drawable/ic_launcher_monochrome.xml`)은 전경 벡터 전체를 단색으로 칠하므로, 흰색으로 덧칠한 경로가 있으면 단색 테마에서는 덧칠한 경로까지 본체와 같은 색으로 칠해져 음각이 사라지고 다크 스플래시에서는 흰 도형이 그대로 드러난다.
 

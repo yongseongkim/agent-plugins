@@ -14,15 +14,22 @@ python3 "$SKILL/scripts/local_vlm.py" status --json
 
 Interpret `status`:
 
-- `ready`: A local runtime and at least one compatible vision model are already available locally. Proceed with `scan` or `locate` (`--backend auto` picks the ready backend and model automatically).
-- `needs-model`: A runtime exists (`mlx-vlm` on Apple Silicon, or `ollama` on Linux/macOS), but no vision model is cached/pulled yet. Always confirm with the user—showing `recommendedModel`, its estimated disk footprint (`recommendedModelDiskGb`), and current free disk space (`diskFreeGb`)—before running `setup --yes` or `--allow-download`. When `diskSpaceSufficient` is `false`, propose the smaller `diskFittingModel` or skip local VLM and continue with `contact_sheet.py` and `inspect_frames.py`.
-- `disabled`: Opted out via `~/.config/video-analysis/local-vlm.json` (`local_vlm.py config --disable`) or `VIDEO_ANALYSIS_LOCAL_VLM=off`. Skip local VLM silently without asking to install models.
-- `unavailable`: No supported local VLM runtime is reachable. Fall back silently to `contact_sheet.py` and `inspect_frames.py`.
+- `ready`: A local runtime and at least one compatible vision model are already available locally.
+  Proceed with `scan` or `locate` (`--backend auto` picks the ready backend and model automatically).
+- `needs-model`: A runtime exists (`mlx-vlm` on Apple Silicon, or `ollama` on Linux/macOS), but no vision model is cached or pulled yet.
+  Always confirm with the user—showing `recommendedModel`, its estimated disk footprint (`recommendedModelDiskGb`), and current free disk space (`diskFreeGb`)—before running `setup --yes` or `--allow-download`.
+  When `diskSpaceSufficient` is `false`, propose the smaller `diskFittingModel` or skip local VLM and continue with `contact_sheet.py` and `inspect_frames.py`.
+- `disabled`: Opted out via `~/.config/video-analysis/local-vlm.json` (`local_vlm.py config --disable`) or `VIDEO_ANALYSIS_LOCAL_VLM=off`.
+  Skip local VLM silently without asking to install models.
+- `unavailable`: No supported local VLM runtime is reachable.
+  Fall back silently to `contact_sheet.py` and `inspect_frames.py`.
 
 By default, `scan` and `locate` refuse uncached downloads (`allow_download=False`), and `setup` refuses non-interactive downloads unless `--yes` is passed after user confirmation and free disk space covers the model size plus 4 GB of headroom.
 Model weights live in shared per-user caches (`~/.cache/huggingface/hub` or the local Ollama store) unless a project already provides a local VLM checkpoint under `models/`, `.models/`, or `weights/`.
 Precedence is: CLI flags > environment variables > project config (`.video-analysis/local-vlm.json`) and project-local checkpoints > user config (`~/.config/video-analysis/local-vlm.json`) and shared caches.
 To protect against untrusted repositories, project configs only allow loopback URLs (`localhost`, `127.0.0.1`, `::1`) for `endpoint`/`ollamaHost` and local model paths inside the project root.
+
+Use `config` to disable local VLM globally, pin a project or user backend/model, or inspect and reset saved preferences:
 
 ```sh
 # Disable local VLM across all repos/sessions on this machine
@@ -55,7 +62,7 @@ Skip local VLM when:
 Tag observations that come only from `local_vlm.py` as `local-vlm`.
 Promote a fact to `frame` only after opening the extracted image directly.
 
-## Supported backends (macOS and Linux)
+## Supported backends
 
 | Backend | Platforms | Dependencies | Local server / cache |
 | --- | --- | --- | --- |
@@ -63,9 +70,9 @@ Promote a fact to `frame` only after opening the extracted image directly.
 | `ollama` | Linux (CUDA / ROCm / CPU) & macOS | Python stdlib only | Local Ollama (`/api/tags`, `/api/chat`) |
 | `openai` | Linux (vLLM, `llama-server`, SGLang) & macOS (LM Studio) | Python stdlib only | Local OpenAI-compatible server (`--endpoint` or `$VIDEO_ANALYSIS_VLM_ENDPOINT`) |
 
-## Recommended models by machine memory
+## Recommended models
 
-Run `recommend` to inspect the current machine's memory/GPU VRAM and suggested models without downloading weights:
+Run `recommend` to inspect the current machine's memory or GPU VRAM (Video RAM) and suggested models without downloading weights:
 
 ```sh
 python3 "$SKILL/scripts/local_vlm.py" recommend --all
@@ -73,18 +80,18 @@ python3 "$SKILL/scripts/local_vlm.py" recommend --all
 python3 "$SKILL/scripts/local_vlm.py" recommend --backend ollama --memory-gb 24
 ```
 
-### Apple Silicon unified memory (`mlx-vlm`)
+### Apple Silicon (`mlx-vlm`)
 
 | Unified memory | Tier | Qwen (`mlx-community`) | Gemma (`mlx-community`) | Approx. RAM | Best for |
 | --- | --- | --- | --- | --- | --- |
 | 8–12 GB | `tiny` | `Qwen3.5-2B-MLX-4bit` | `gemma-4-e2b-it-OptiQ-4bit` | 2–4 GB | Minimal hardware, fast coarse triage |
 | 16 GB | `fast` | `Qwen3.5-4B-MLX-4bit` | `gemma-4-e4b-it-4bit` | 3.5–6 GB | Bulk scene scan, candidate filtering, basic grounding |
 | 24 GB | `balanced` | `Qwen3.5-9B-MLX-4bit` | `gemma-4-12B-4bit` | 6.5–9 GB | Reliable UI/object grounding and screen summaries |
-| 32 GB | `moe-fast` | `Qwen3-VL-30B-A3B-Instruct-4bit` | `gemma-4-26B-A4B-it-4bit` | 16–21 GB | Fast MoE (3B–4B active) with strong grounding |
+| 32 GB | `moe-fast` | `Qwen3-VL-30B-A3B-Instruct-4bit` | `gemma-4-26B-A4B-it-4bit` | 16–21 GB | Fast MoE (Mixture of Experts, 3B–4B active) with strong grounding |
 | 36–48 GB | `pro` | `Qwen3.5-27B-4bit` *(dense)*<br>`Qwen3-VL-30B-A3B-Instruct-4bit` *(fast MoE)* | `gemma-4-26B-A4B-it-4bit` *(default fast)*<br>`gemma-4-31b-it-4bit` *(dense)* | 16–22 GB | High-accuracy grounding (`26B-A4B`) and dense chart/UI inspection (`27B`/`31B`) |
 | 64 GB+ | `max` | `Qwen4-35B-A3B-4bit` | `gemma-4-31b-it-8bit` | 35–38 GB | Full-precision grounding, long multi-frame context (`Qwen4` includes a 20.5B n-gram table; ~22 GB only with SSD offloading) |
 
-### Linux / NVIDIA GPU VRAM (`ollama`, vLLM, or `llama-server`)
+### Linux / NVIDIA GPU (`ollama`, `openai`)
 
 | GPU VRAM | Tier | Qwen (`ollama`) | Gemma (`ollama`) | Approx. VRAM | Best for |
 | --- | --- | --- | --- | --- | --- |
@@ -141,7 +148,7 @@ jq -c 'select(.matchesQuestion == true) | {time: .timeSeconds, summary, reason}'
   "$RUN/visual/local_vlm_scan.jsonl"
 ```
 
-### 2. Locate a region and crop at source resolution (`locate`)
+### 2. Locate and crop a region (`locate`)
 
 `locate` asks the local VLM for 0–1000 normalized bounding boxes, converts model-specific axis order (`xyxy` for Qwen, `yxyx` for Gemma) into `0..1` `x,y,width,height` with `--padding` (default `0.02`), and outputs a `--crop` string compatible with `inspect_frames.py`.
 
