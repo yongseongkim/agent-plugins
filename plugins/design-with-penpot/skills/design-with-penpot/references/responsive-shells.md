@@ -53,7 +53,8 @@
 | `auditComponentPaths(components)` | `penpot.library.local.components` 배열 | 인접 중복 경로(`Category / Category`)나 미분리 슬래시가 남은 컴포넌트 목록을 반환한다(정상이면 `[]`) |
 | `resetSectionAndComponents(penpot, page, options = {})` | `sectionPrefixes`, `componentPaths`, `componentPrefixes` | 일치하는 최상위 보드와 기존 컴포넌트를 삭제하고 `{ removedBoards, removedComponents }` 개수를 반환한다 |
 | `inspectBoardLayout(rootBoard, options = {})` | 검사 대상 루트 보드, `tolerancePx = 2` (단위: `px`) | 숨김 도형을 제외하고 잘린 텍스트와 겹친 형제 텍스트를 찾아 `{ ok, textClipped, siblingTextOverlaps }`를 반환한다 |
-| `auditVisualCraft(rootBoard, options = {})` | 검사 대상 루트 보드, `minKeylineDriftPx = 3`, `maxKeylineDriftPx = 9`, `allCapsHeaderThreshold = 3` | 동심원 모서리 역전, `3~9px` 키라인 흔들림, 비그리드 간격, AI 합성 문구를 찾아 `{ ok, nestedRadiusPinch, nearMissKeylines, irregularStackGaps, aiCopySmells }`를 반환한다 |
+| `computeContrastRatio(fgInput, bgInput)` | 전경·배경 HEX 문자열(`#RGB`·`#RRGGBB`·`#RRGGBBAA`) 또는 RGB 객체 | 알파 합성 뒤 WCAG 2.1 상대 휘도 명도 대비(`1`~`21`)를 반환한다(입력이 잘못됐거나 배경 불투명도가 `0.99` 미만이면 `null`) |
+| `auditVisualCraft(rootBoard, options = {})` | 검사 대상 루트 보드, `minKeylineDriftPx = 3`, `maxKeylineDriftPx = 9`, `allCapsHeaderThreshold = 3`, `minNormalTextContrast = 4.5`, `minLargeTextContrast = 3.0`, `minFontSizePx = 11`, `minTouchTargetPx = 44` (`0`이면 터치 타깃 검사 생략, 단위: `px` · 대비율) | 동심원 모서리 역전, 키라인 흔들림, 비그리드 간격, AI 문구·이모지 아이콘, 저대비 텍스트, 극소 폰트, 소형 터치 타깃을 찾아 `{ ok, nestedRadiusPinch, nearMissKeylines, irregularStackGaps, aiCopySmells, lowTextContrast, tinyText, smallTouchTargets }`를 반환한다 |
 
 아래 예시는 `execute_code` 안에서 기존 섹션을 초기화하고 컴포넌트를 등록한 뒤, 레이아웃 반영 직후 잘림·시각 완성도·경로 중복을 함께 검사하는 순서다.
 
@@ -83,4 +84,4 @@ const pathIssues = storage.penpotGuard.auditComponentPaths(
 return { layoutReport, craftReport, pathIssues };
 ```
 
-`layoutReport.ok`나 `craftReport.ok`가 `false`이거나 `pathIssues`가 비어 있지 않으면 `export_shape`를 호출하기 전에 잘린 배지 폭(`resize`), 겹친 캡션 좌표, 모서리 반경, 키라인 정렬을 먼저 고친다.
+`layoutReport.ok`나 `craftReport.ok`가 `false`이거나 `pathIssues`가 비어 있지 않으면 `export_shape`를 호출하기 전에 잘린 배지 폭(`resize`), 겹친 캡션 좌표, 모서리 반경, 키라인 정렬, 명도 대비, 터치 타깃, 이모지 아이콘을 먼저 고친다.

@@ -211,6 +211,156 @@
   const PLACEHOLDER_FILLER_RE = /\b(?:lorem ipsum|john doe|jane doe|acme corp|foo bar)\b/i;
   const SPACED_EM_DASH_RE = /\S\s+—\s+\S/;
   const STANDALONE_ALL_CAPS_RE = /^(?:[A-Z]{6,}|[A-Z]{2,}(?:\s+(?:&|[A-Z]{2,}))+)$/;
+  // 저작권 기호(©, ™)나 기하 삼각형(◀, ▶, ▾)은 제외하고 실제 컬러 이모지 아이콘만 잡는다.
+  const LEADING_EMOJI_ICON_RE = /^(?:\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F)/u;
+  const INTERACTIVE_CONTROL_NAME_RE =
+    /(?:\b(?:button|btn|cta|icon[-_\s]?btn|icon[-_\s]?button|nav[-_\s]?item|tab|toggle|fab)\b|(?:버튼|탭))/i;
+  const NON_TOUCH_CONTAINER_NAME_RE =
+    /(?:\b(?:badge|pill|tag|chip|status|dot|divider|handle|indicator|caption|label|bar|list|group|section|wrapper|container|panel|tray|rail|sheet)\b|(?:배지|칩|태그|핸들|구분선|영역|목록|그룹|패널|바))/i;
+
+  function parseHexColor(input) {
+    if (input && typeof input === 'object' && Number.isFinite(input.r) && Number.isFinite(input.g) && Number.isFinite(input.b)) {
+      const a = Number.isFinite(input.a) ? Math.min(1, Math.max(0, input.a)) : 1;
+      return { r: input.r, g: input.g, b: input.b, a };
+    }
+    if (typeof input !== 'string') return null;
+    const hex = input.trim().replace(/^#/, '');
+    if (hex.length === 3) {
+      const r = parseInt(hex[0] + hex[0], 16);
+      const g = parseInt(hex[1] + hex[1], 16);
+      const b = parseInt(hex[2] + hex[2], 16);
+      if ([r, g, b].some(Number.isNaN)) return null;
+      return { r, g, b, a: 1 };
+    }
+    if (hex.length === 6 || hex.length === 8) {
+      const r = parseInt(hex.slice(0, 2), 16);
+      const g = parseInt(hex.slice(2, 4), 16);
+      const b = parseInt(hex.slice(4, 6), 16);
+      const a = hex.length === 8 ? parseInt(hex.slice(6, 8), 16) / 255 : 1;
+      if ([r, g, b, a].some(Number.isNaN)) return null;
+      return { r, g, b, a };
+    }
+    return null;
+  }
+
+  function rgbToHex(color) {
+    const toByte = (v) =>
+      Math.min(255, Math.max(0, Math.round(v)))
+        .toString(16)
+        .padStart(2, '0');
+    return `#${toByte(color.r)}${toByte(color.g)}${toByte(color.b)}`;
+  }
+
+  function compositeOver(fg, bg) {
+    const alpha = fg.a + bg.a * (1 - fg.a);
+    if (alpha <= 0) {
+      return { r: 0, g: 0, b: 0, a: 0 };
+    }
+    return {
+      r: (fg.r * fg.a + bg.r * bg.a * (1 - fg.a)) / alpha,
+      g: (fg.g * fg.a + bg.g * bg.a * (1 - fg.a)) / alpha,
+      b: (fg.b * fg.a + bg.b * bg.a * (1 - fg.a)) / alpha,
+      a: alpha,
+    };
+  }
+
+  function relativeLuminance(color) {
+    const toLinear = (channel) => {
+      const s = Math.min(1, Math.max(0, channel / 255));
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    };
+    return 0.2126 * toLinear(color.r) + 0.7152 * toLinear(color.g) + 0.0722 * toLinear(color.b);
+  }
+
+  function computeContrastRatio(fgInput, bgInput) {
+    const fg = parseHexColor(fgInput);
+    const bg = parseHexColor(bgInput);
+    // 8자리 HEX 반올림 오차(254/255 ≈ 0.996)는 허용하되 반투명 배경은 대비 계산에서 제외한다.
+    if (!fg || !bg || bg.a < 0.99) return null;
+    const effectiveFg = fg.a < 0.999 ? compositeOver(fg, bg) : fg;
+    const l1 = relativeLuminance(effectiveFg);
+    const l2 = relativeLuminance(bg);
+    const lighter = Math.max(l1, l2);
+    const darker = Math.min(l1, l2);
+    return (lighter + 0.05) / (darker + 0.05);
+  }
+
+  function extractSolidFill(shape) {
+    const fills = Array.isArray(shape?.fills) ? shape.fills : [];
+    const shapeOpacity = Number.isFinite(shape?.opacity) ? Math.min(1, Math.max(0, shape.opacity)) : 1;
+    if (shapeOpacity <= 0 || fills.length === 0) {
+      return { kind: 'none' };
+    }
+    let acc = null;
+    for (const fill of fills) {
+      if (!fill || fill.visible === false) continue;
+      const fillOpacity = Number.isFinite(fill.fillOpacity) ? fill.fillOpacity : 1;
+      const effectiveAlpha = Math.min(1, Math.max(0, fillOpacity * shapeOpacity));
+      if (effectiveAlpha <= 0) continue;
+      if (fill.fillColorGradient || fill.fillImage) {
+        // 그라디언트·이미지 배경은 텍스트 위치별 실제 색을 정적으로 계산할 수 없어 오탐을 막기 위해 건너뛴다.
+        return { kind: 'complex' };
+      }
+      const parsed = parseHexColor(fill.fillColor);
+      if (!parsed) continue;
+      const layer = { r: parsed.r, g: parsed.g, b: parsed.b, a: parsed.a * effectiveAlpha };
+      acc = acc ? compositeOver(layer, acc) : layer;
+    }
+    return acc ? { kind: 'solid', color: acc } : { kind: 'none' };
+  }
+
+  function mergeBackground(baseBg, layerFill) {
+    if (layerFill.kind === 'none') return baseBg;
+    if (layerFill.kind === 'complex') return { kind: 'complex' };
+    if (layerFill.color.a >= 0.999) {
+      return { kind: 'solid', color: layerFill.color };
+    }
+    if (baseBg.kind === 'solid') {
+      return { kind: 'solid', color: compositeOver(layerFill.color, baseBg.color) };
+    }
+    return { kind: 'unknown' };
+  }
+
+  function parseNumericPx(value) {
+    if (Number.isFinite(value)) return value;
+    if (typeof value === 'string') {
+      const parsed = parseFloat(value);
+      return Number.isFinite(parsed) ? parsed : NaN;
+    }
+    return NaN;
+  }
+
+  function parseFontWeight(value) {
+    if (Number.isFinite(value)) return value;
+    if (typeof value === 'string') {
+      const normalized = value.trim().toLowerCase();
+      if (normalized === 'bold' || normalized === 'extrabold' || normalized === 'black') return 700;
+      if (normalized === 'semibold' || normalized === 'demibold') return 600;
+      if (normalized === 'medium') return 500;
+      if (normalized === 'normal' || normalized === 'regular') return 400;
+      const parsed = parseInt(normalized, 10);
+      return Number.isFinite(parsed) ? parsed : 400;
+    }
+    return 400;
+  }
+
+  function enclosesShape(outer, inner, tolerancePx = 2) {
+    const ox = Number(outer.parentX) || 0;
+    const oy = Number(outer.parentY) || 0;
+    const ow = Number(outer.width) || 0;
+    const oh = Number(outer.height) || 0;
+    const ix = Number(inner.parentX) || 0;
+    const iy = Number(inner.parentY) || 0;
+    const iw = Number(inner.width) || 0;
+    const ih = Number(inner.height) || 0;
+    if (ow <= 0 || oh <= 0 || iw <= 0 || ih <= 0) return false;
+    return (
+      ox <= ix + tolerancePx &&
+      oy <= iy + tolerancePx &&
+      ox + ow >= ix + iw - tolerancePx &&
+      oy + oh >= iy + ih - tolerancePx
+    );
+  }
 
   function getEffectiveRadius(shape) {
     if (!shape) return 0;
@@ -253,14 +403,30 @@
     const allCapsHeaderThreshold = Number.isFinite(options.allCapsHeaderThreshold)
       ? options.allCapsHeaderThreshold
       : 3;
+    const minNormalTextContrast = Number.isFinite(options.minNormalTextContrast)
+      ? options.minNormalTextContrast
+      : 4.5;
+    const minLargeTextContrast = Number.isFinite(options.minLargeTextContrast)
+      ? options.minLargeTextContrast
+      : 3.0;
+    const minFontSizePx = Number.isFinite(options.minFontSizePx)
+      ? options.minFontSizePx
+      : 11;
+    const minTouchTargetPx = Number.isFinite(options.minTouchTargetPx)
+      ? options.minTouchTargetPx
+      : 44;
 
     const nestedRadiusPinch = [];
     const nearMissKeylines = [];
     const irregularStackGaps = [];
     const aiCopySmells = [];
+    const lowTextContrast = [];
+    const tinyText = [];
+    const smallTouchTargets = [];
 
-    function walk(container) {
+    function walk(container, inheritedBg) {
       if (!isVisibleShape(container)) return;
+      const currentBg = mergeBackground(inheritedBg, extractSolidFill(container));
       const children = (container.children || []).filter(isVisibleShape);
       const hasAutoLayout = Boolean(container.flex || container.grid);
 
@@ -377,9 +543,10 @@
         }
       }
 
-      // 3. AI 생성 시안 상투 문구 및 과도한 ALL-CAPS 섹션 헤더 검사
+      // 3. AI 생성 시안 상투 문구·이모지 아이콘·명도 대비·최소 폰트·터치 타깃 검사
       const allCapsTexts = [];
-      for (const child of children) {
+      for (let idx = 0; idx < children.length; idx += 1) {
+        const child = children[idx];
         if (child.type === 'text') {
           const raw = String(child.characters ?? '').trim();
           if (SYNTHETIC_ID_RE.test(raw)) {
@@ -391,12 +558,84 @@
           if (SPACED_EM_DASH_RE.test(raw)) {
             aiCopySmells.push({ id: child.id ?? null, text: raw.slice(0, 48), kind: 'em-dash-boilerplate' });
           }
+          if (raw.length > 0 && raw.length <= 48 && LEADING_EMOJI_ICON_RE.test(raw)) {
+            aiCopySmells.push({ id: child.id ?? null, text: raw.slice(0, 48), kind: 'emoji-as-icon' });
+          }
           if (STANDALONE_ALL_CAPS_RE.test(raw)) {
             allCapsTexts.push(raw);
           }
+
+          const fontSize = parseNumericPx(child.fontSize);
+          if (raw.length > 0 && Number.isFinite(fontSize) && fontSize > 0 && fontSize < minFontSizePx) {
+            tinyText.push({
+              id: child.id ?? null,
+              text: raw.slice(0, 48),
+              fontSize: Math.round(fontSize * 10) / 10,
+              minFontSizePx,
+            });
+          }
+
+          if (raw.length > 0) {
+            let textBg = currentBg;
+            for (let prevIdx = 0; prevIdx < idx; prevIdx += 1) {
+              const prev = children[prevIdx];
+              if (prev.type !== 'rectangle' && prev.type !== 'board') continue;
+              if (!enclosesShape(prev, child)) continue;
+              textBg = mergeBackground(textBg, extractSolidFill(prev));
+            }
+            const fgFill = extractSolidFill(child);
+            if (textBg.kind === 'solid' && textBg.color.a >= 0.99 && fgFill.kind === 'solid') {
+              const effectiveFg = fgFill.color.a < 0.999
+                ? compositeOver(fgFill.color, textBg.color)
+                : fgFill.color;
+              const ratio = computeContrastRatio(effectiveFg, textBg.color);
+              const weight = parseFontWeight(child.fontWeight);
+              const isLargeText =
+                Number.isFinite(fontSize) &&
+                (fontSize >= 24 || (fontSize >= 18.66 && weight >= 700));
+              const requiredRatio = isLargeText ? minLargeTextContrast : minNormalTextContrast;
+              // 부동소수점 반올림 오차로 경계값이 오탐되지 않도록 0.01 여유를 둔다.
+              if (ratio !== null && ratio < requiredRatio - 0.01) {
+                lowTextContrast.push({
+                  id: child.id ?? null,
+                  text: raw.slice(0, 48),
+                  parentName: container.name ?? '',
+                  foreground: rgbToHex(effectiveFg),
+                  background: rgbToHex(textBg.color),
+                  contrastRatio: Math.round(ratio * 100) / 100,
+                  requiredRatio,
+                  fontSize: Number.isFinite(fontSize) ? fontSize : null,
+                });
+              }
+            }
+          }
+        } else if (
+          minTouchTargetPx > 0 &&
+          (child.type === 'board' || child.type === 'rectangle')
+        ) {
+          const shapeName = String(child.name ?? '').trim();
+          const w = Number(child.width) || 0;
+          const h = Number(child.height) || 0;
+          if (
+            w > 0 &&
+            h > 0 &&
+            INTERACTIVE_CONTROL_NAME_RE.test(shapeName) &&
+            !NON_TOUCH_CONTAINER_NAME_RE.test(shapeName) &&
+            (w < minTouchTargetPx || h < minTouchTargetPx)
+          ) {
+            smallTouchTargets.push({
+              id: child.id ?? null,
+              name: shapeName,
+              parentName: container.name ?? '',
+              width: Math.round(w),
+              height: Math.round(h),
+              minTouchTargetPx,
+            });
+          }
         }
+
         if (child.children && child.children.length > 0) {
-          walk(child);
+          walk(child, currentBg);
         }
       }
       if (allCapsTexts.length >= allCapsHeaderThreshold) {
@@ -410,7 +649,7 @@
     }
 
     if (rootBoard) {
-      walk(rootBoard);
+      walk(rootBoard, { kind: 'unknown' });
     }
 
     return {
@@ -418,11 +657,17 @@
         nestedRadiusPinch.length === 0 &&
         nearMissKeylines.length === 0 &&
         irregularStackGaps.length === 0 &&
-        aiCopySmells.length === 0,
+        aiCopySmells.length === 0 &&
+        lowTextContrast.length === 0 &&
+        tinyText.length === 0 &&
+        smallTouchTargets.length === 0,
       nestedRadiusPinch,
       nearMissKeylines,
       irregularStackGaps,
       aiCopySmells,
+      lowTextContrast,
+      tinyText,
+      smallTouchTargets,
     };
   }
 
@@ -433,6 +678,7 @@
     auditComponentPaths,
     resetSectionAndComponents,
     inspectBoardLayout,
+    computeContrastRatio,
     auditVisualCraft,
   };
 });
