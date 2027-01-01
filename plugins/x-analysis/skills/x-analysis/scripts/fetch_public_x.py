@@ -1,10 +1,17 @@
 #!/usr/bin/env python3
-"""공개 X(Twitter) 게시물·자가 스레드를 비인증 공개 엔드포인트(fxtwitter/vxtwitter)로 수집한다."""
+"""공개 X(Twitter) 게시물·자가 스레드를 비인증 공개 엔드포인트(fxtwitter/vxtwitter)로 수집한다.
+
+기본은 공개 전용이며, --allow-local-session을 명시한 경우에 한해 HTTP 401(팔로우 중인 잠금 계정) 응답 시
+로컬 twitter-cli 세션으로 폴백해 accessTier='protected_local_only'(publishable=false)로 정규화한다.
+"""
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -12,13 +19,15 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
-USER_AGENT = "x-analysis/1.0 (+https://github.com/yongseongkim/agent-plugins)"
+USER_AGENT = "x-analysis/1.1 (+https://github.com/yongseongkim/agent-plugins)"
 MAX_RESPONSE_BYTES = 10 * 1024 * 1024
 MAX_MEDIA_BYTES = 20 * 1024 * 1024
 BLOCKED_HTTP_CODES = {401, 403, 429, 451}
 X_HOSTS = {"x.com", "www.x.com", "mobile.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com"}
 STATUS_PATH_RE = re.compile(r"^/([^/]+)/status(?:es)?/(\d+)(?:/|$)")
 SAFE_ID_RE = re.compile(r"^\d+$")
+ALLOWED_SESSION_ENV_KEYS = ("TWITTER_AUTH_TOKEN", "TWITTER_CT0", "TWITTER_COOKIE_STRING")
+LOCAL_SESSION_PROVIDER = "twitter_cli_local_session"
 
 
 class BlockedXError(RuntimeError):
@@ -122,6 +131,197 @@ def fetch_single_public_post(handle: str, status_id: str, *, timeout: int = 15) 
     raise RuntimeError(f"Failed to fetch public status {status_id}: {last_error}")
 
 
+def _load_local_session_env(cookie_env_path: Path | None) -> tuple[dict[str, str], list[str]]:
+    """로컬 세션 환경변수를 자식 프로세스용으로만 적재하고, 마스킹할 시크릿 값 목록을 함께 반환한다."""
+    env = os.environ.copy()
+    secrets: list[str] = []
+    if cookie_env_path is not None:
+        if not cookie_env_path.is_file():
+            raise ValueError(f"Cookie env file not found: {cookie_env_path}")
+        for line in cookie_env_path.read_text(encoding="utf-8").splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#") or "=" not in stripped:
+                continue
+            key, val = stripped.split("=", 1)
+            key = key.strip().removeprefix("export ").strip()
+            val = val.strip().strip('"').strip("'")
+            if key in ALLOWED_SESSION_ENV_KEYS and val:
+                env[key] = val
+    for key in ALLOWED_SESSION_ENV_KEYS:
+        val = env.get(key)
+        if val:
+            secrets.append(val)
+    return env, secrets
+
+
+def _redact_secrets(text: str, secrets: list[str]) -> str:
+    redacted = text
+    for secret in secrets:
+        if secret:
+            redacted = redacted.replace(secret, "[REDACTED]")
+    return redacted
+
+
+def _resolve_twitter_cli_cmd(status_id: str) -> list[str]:
+    if shutil.which("twitter"):
+        return ["twitter", "tweet", status_id, "--json"]
+    if shutil.which("uvx"):
+        return ["uvx", "--from", "twitter-cli", "twitter", "tweet", status_id, "--json"]
+    raise RuntimeError("Local session fallback requires 'twitter' (twitter-cli) or 'uvx' on PATH.")
+
+
+def _normalize_twitter_cli_tweet(item: dict[str, Any]) -> dict[str, Any]:
+    """twitter-cli JSON 항목을 쿠키·인증 키가 없는 표준 게시물 스키마로 정규화한다."""
+    status_id = str(item.get("id") or "").strip()
+    author_raw = item.get("author") if isinstance(item.get("author"), dict) else {}
+    handle = str(
+        author_raw.get("screenName")
+        or author_raw.get("screen_name")
+        or item.get("screenName")
+        or ""
+    ).strip().lstrip("@")
+    name = str(author_raw.get("name") or "").strip() or None
+
+    photos: list[dict[str, Any]] = []
+    videos: list[dict[str, Any]] = []
+    for media_item in item.get("media") or []:
+        if not isinstance(media_item, dict):
+            continue
+        media_url = media_item.get("url") or media_item.get("mediaUrl") or media_item.get("thumbnailUrl")
+        if not media_url:
+            continue
+        mtype = str(media_item.get("type") or "photo").lower()
+        entry: dict[str, Any] = {"url": str(media_url), "type": mtype}
+        if media_item.get("altText") or media_item.get("alt"):
+            entry["altText"] = str(media_item.get("altText") or media_item.get("alt")).strip()
+        if mtype in {"video", "animated_gif"}:
+            videos.append(entry)
+        else:
+            photos.append(entry)
+
+    quoted_raw = item.get("quotedTweet") or item.get("quoted_tweet") or item.get("quote")
+    quoted = _normalize_twitter_cli_tweet(quoted_raw) if isinstance(quoted_raw, dict) and quoted_raw.get("id") else None
+
+    metrics = item.get("metrics") if isinstance(item.get("metrics"), dict) else {}
+    reply_to_id = (
+        item.get("inReplyToStatusId")
+        or item.get("in_reply_to_status_id_str")
+        or item.get("replying_to_status")
+    )
+    reply_to_user = item.get("inReplyToScreenName") or item.get("in_reply_to_screen_name") or item.get("replying_to")
+
+    post: dict[str, Any] = {
+        "id": status_id,
+        "text": str(item.get("text") or item.get("fullText") or "").strip(),
+        "created_at": item.get("createdAt") or item.get("created_at"),
+        "lang": item.get("lang"),
+        "author": {"name": name, "screen_name": handle or None},
+        "replying_to_status": str(reply_to_id).strip() if reply_to_id else None,
+        "replying_to": str(reply_to_user).strip().lstrip("@") if reply_to_user else None,
+        "media": {"photos": photos, "videos": videos},
+        "replies": metrics.get("replies") if metrics.get("replies") is not None else item.get("replyCount"),
+        "retweets": metrics.get("retweets") if metrics.get("retweets") is not None else item.get("repostCount"),
+        "likes": metrics.get("likes") if metrics.get("likes") is not None else item.get("likeCount"),
+    }
+    if quoted is not None:
+        post["quote"] = quoted
+    if isinstance(item.get("article"), dict):
+        post["article"] = item["article"]
+    return post
+
+
+def _filter_local_session_posts(
+    posts: list[dict[str, Any]],
+    *,
+    target_id: str,
+    same_author_only: bool,
+) -> list[dict[str, Any]]:
+    by_id = {p["id"]: p for p in posts if p.get("id")}
+    target_post = by_id.get(target_id)
+    if target_post is None:
+        return posts
+    if not same_author_only:
+        return list(by_id.values())
+
+    target_author = _extract_author_handle(target_post)
+    if not target_author:
+        return [target_post]
+
+    # 대상 게시물 작성자의 부모·후속 자가 스레드만 남기고 타인 답글은 제외한다.
+    selected: list[dict[str, Any]] = []
+    for post in by_id.values():
+        if post["id"] == target_id or _extract_author_handle(post) == target_author:
+            selected.append(post)
+    return selected
+
+
+def fetch_via_local_session(
+    status_id: str,
+    *,
+    same_author_only: bool = True,
+    timeout: int = 30,
+    cookie_env_path: Path | None = None,
+) -> list[dict[str, Any]]:
+    """명시적 --allow-local-session 요청 시 로컬 twitter-cli로 팔로우 중인 잠금 게시물을 읽는다."""
+    env, secrets = _load_local_session_env(cookie_env_path)
+    cmd = _resolve_twitter_cli_cmd(status_id)
+    try:
+        proc = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout, check=False)
+    except subprocess.TimeoutExpired as exc:
+        raise BlockedXError(
+            f"Local session fallback timed out after {timeout}s for status {status_id}.",
+            status_id=status_id,
+            http_status=401,
+            code="local-session-timeout",
+        ) from exc
+    except OSError as exc:
+        err_msg = _redact_secrets(str(exc), secrets)[:240]
+        raise BlockedXError(
+            f"Local session fallback could not launch twitter-cli for status {status_id}: {err_msg}",
+            status_id=status_id,
+            http_status=401,
+            code="local-session-os-error",
+        ) from exc
+    if proc.returncode != 0:
+        err_msg = _redact_secrets((proc.stderr or proc.stdout or "").strip(), secrets)[:300]
+        raise BlockedXError(
+            f"Local session fallback failed for status {status_id}: {err_msg or f'exit {proc.returncode}'}",
+            status_id=status_id,
+            http_status=401,
+            code="local-session-failed",
+        )
+    try:
+        payload = json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        raise BlockedXError(
+            f"Local session fallback returned invalid JSON for status {status_id}.",
+            status_id=status_id,
+            http_status=401,
+            code="local-session-invalid-json",
+        ) from exc
+
+    if isinstance(payload, dict) and payload.get("ok") is False:
+        err_msg = _redact_secrets(str(payload.get("error") or payload.get("message") or "unauthorized"), secrets)[:240]
+        raise BlockedXError(
+            f"Local session could not access status {status_id}: {err_msg}",
+            status_id=status_id,
+            http_status=401,
+            code="local-session-blocked",
+        )
+
+    raw_data = payload.get("data") if isinstance(payload, dict) else payload
+    raw_items = raw_data if isinstance(raw_data, list) else ([raw_data] if isinstance(raw_data, dict) else [])
+    normalized = [_normalize_twitter_cli_tweet(item) for item in raw_items if isinstance(item, dict) and item.get("id")]
+    if not normalized:
+        raise BlockedXError(
+            f"Local session returned no posts for status {status_id}.",
+            status_id=status_id,
+            http_status=401,
+            code="local-session-empty",
+        )
+    return _filter_local_session_posts(normalized, target_id=status_id, same_author_only=same_author_only)
+
+
 def _extract_reply_parent(post: dict[str, Any]) -> tuple[str | None, str | None]:
     parent_id = post.get("replying_to_status") or post.get("in_reply_to_status_id_str") or post.get("in_reply_to_status_id")
     parent_handle = post.get("replying_to") or post.get("in_reply_to_screen_name")
@@ -148,10 +348,14 @@ def fetch_public_thread(
     max_depth: int = 25,
     same_author_only: bool = True,
     timeout: int = 15,
+    allow_local_session: bool = False,
+    cookie_env_path: Path | None = None,
 ) -> dict[str, Any]:
-    """시작 게시물에서 부모 답글 체인을 역추적해 공개 스레드 번들 JSON을 구성한다."""
+    """시작 게시물에서 부모 답글 체인을 역추적해 스레드 번들 JSON을 구성한다."""
     if max_depth < 1:
         raise ValueError("--max-depth must be >= 1")
+    if cookie_env_path is not None and not allow_local_session:
+        raise ValueError("--cookie-env requires --allow-local-session")
     handle, status_id = parse_x_target(target)
 
     collected: list[dict[str, Any]] = []
@@ -169,7 +373,31 @@ def fetch_public_thread(
         seen.add(current_id)
         try:
             post, provider = fetch_single_public_post(current_handle, current_id, timeout=timeout)
-        except (BlockedXError, RuntimeError) as exc:
+        except BlockedXError as exc:
+            if not collected and allow_local_session and exc.http_status == 401:
+                local_posts = fetch_via_local_session(
+                    status_id,
+                    same_author_only=same_author_only,
+                    timeout=max(timeout, 30),
+                    cookie_env_path=cookie_env_path,
+                )
+                return {
+                    "source": "local_session_x_fetch",
+                    "accessTier": "protected_local_only",
+                    "publishable": False,
+                    "providers": [LOCAL_SESSION_PROVIDER],
+                    "requestedTarget": target,
+                    "posts": local_posts,
+                    "gaps": [
+                        "Collected via explicit --allow-local-session fallback after HTTP 401; "
+                        "protected_local_only (do not publish raw content publicly)."
+                    ],
+                }
+            if not collected:
+                raise
+            gaps.append(f"Stopped parent chain before x:{current_id}: {exc}")
+            break
+        except RuntimeError as exc:
             if not collected:
                 raise
             gaps.append(f"Stopped parent chain before x:{current_id}: {exc}")
@@ -198,6 +426,8 @@ def fetch_public_thread(
     collected.reverse()
     return {
         "source": "public_x_fetch",
+        "accessTier": "public",
+        "publishable": True,
         "providers": providers,
         "requestedTarget": target,
         "posts": collected,
@@ -229,6 +459,16 @@ def main() -> None:
         action="store_true",
         help="Also walk parent posts written by other accounts",
     )
+    parser.add_argument(
+        "--allow-local-session",
+        action="store_true",
+        help="On HTTP 401 only, fall back to local twitter-cli session and tag output as protected_local_only",
+    )
+    parser.add_argument(
+        "--cookie-env",
+        type=Path,
+        help="Optional local .env file holding TWITTER_AUTH_TOKEN/TWITTER_CT0 for --allow-local-session",
+    )
     parser.add_argument("--timeout", type=int, default=15, help="HTTP timeout in seconds (default: 15)")
     args = parser.parse_args()
 
@@ -238,6 +478,8 @@ def main() -> None:
             max_depth=args.max_depth,
             same_author_only=not args.include_other_authors,
             timeout=args.timeout,
+            allow_local_session=args.allow_local_session,
+            cookie_env_path=args.cookie_env,
         )
     except BlockedXError as exc:
         sys.stdout.write(json.dumps(exc.to_dict(), ensure_ascii=False, indent=2) + "\n")
@@ -253,6 +495,8 @@ def main() -> None:
             json.dumps(
                 {
                     "ok": True,
+                    "accessTier": bundle["accessTier"],
+                    "publishable": bundle["publishable"],
                     "postCount": len(bundle["posts"]),
                     "providers": bundle["providers"],
                     "gaps": bundle["gaps"],

@@ -77,6 +77,8 @@ class FetchPublicXTests(unittest.TestCase):
 
         with patch.object(self.mod, "fetch_single_public_post", side_effect=fake_fetch):
             bundle = self.mod.fetch_public_thread("https://x.com/alice/status/201", same_author_only=True)
+            self.assertEqual(bundle["accessTier"], "public")
+            self.assertTrue(bundle["publishable"])
             self.assertEqual([p["id"] for p in bundle["posts"]], ["200", "201"])
             self.assertTrue(any("other_user" in g for g in bundle["gaps"]))
 
@@ -92,6 +94,143 @@ class FetchPublicXTests(unittest.TestCase):
             with self.assertRaises(self.mod.BlockedXError) as ctx:
                 self.mod.fetch_single_public_post("alice", "999")
             self.assertEqual(ctx.exception.code, "http-403")
+
+    def test_http_401_blocks_by_default_and_rejects_cookie_env_without_opt_in(self):
+        err_401 = self.mod.BlockedXError("HTTP 401 blocked", status_id="777", http_status=401, code="http-401")
+        with patch.object(self.mod, "fetch_single_public_post", side_effect=err_401), patch.object(
+            self.mod, "fetch_via_local_session"
+        ) as mock_local:
+            with self.assertRaises(self.mod.BlockedXError) as ctx:
+                self.mod.fetch_public_thread("https://x.com/locked_user/status/777")
+            self.assertEqual(ctx.exception.http_status, 401)
+            mock_local.assert_not_called()
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            env_file = Path(tmpdir) / "x.env"
+            env_file.write_text("TWITTER_AUTH_TOKEN=tok\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                self.mod.fetch_public_thread(
+                    "https://x.com/locked_user/status/777",
+                    allow_local_session=False,
+                    cookie_env_path=env_file,
+                )
+            res = run_cli("fetch_public_x", "https://x.com/locked_user/status/777", "--cookie-env", str(env_file))
+            self.assertEqual(res.returncode, 2)
+            self.assertIn("--allow-local-session", res.stderr)
+
+    def test_allow_local_session_falls_back_only_on_http_401_and_never_leaks_secrets(self):
+        err_401 = self.mod.BlockedXError("HTTP 401 blocked", status_id="501", http_status=401, code="http-401")
+        secret_auth = "super_secret_auth_token_987654321"
+        secret_ct0 = "super_secret_ct0_value_123456789"
+        twitter_cli_payload = {
+            "ok": True,
+            "data": [
+                {
+                    "id": "501",
+                    "text": "Protected chart note",
+                    "createdAt": "Wed Dec 30 09:00:00 +0000 2026",
+                    "lang": "en",
+                    "author": {"name": "Locked Author", "screenName": "locked_author"},
+                    "media": [{"type": "photo", "url": "https://pbs.twimg.com/media/protected_chart.png"}],
+                    "quotedTweet": {
+                        "id": "499",
+                        "text": "Quoted chart baseline",
+                        "author": {"name": "Public Desk", "screenName": "public_desk"},
+                        "media": [{"type": "photo", "url": "https://pbs.twimg.com/media/quoted_baseline.png"}],
+                    },
+                    "metrics": {"replies": 1, "retweets": 2, "likes": 3},
+                },
+                {
+                    "id": "502",
+                    "text": "Other user reply should be filtered when same_author_only=True",
+                    "inReplyToStatusId": "501",
+                    "author": {"name": "Other User", "screenName": "other_user"},
+                },
+            ],
+        }
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            env_file = Path(tmpdir) / "cookie.env"
+            env_file.write_text(
+                f"export TWITTER_AUTH_TOKEN='{secret_auth}'\n"
+                f'TWITTER_CT0="{secret_ct0}"\n'
+                "UNRELATED_KEY=ignore_me\n",
+                encoding="utf-8",
+            )
+            captured_env: dict[str, str] = {}
+
+            def fake_run(cmd, *, env, capture_output, text, timeout, check):
+                captured_env.update(env)
+                return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(twitter_cli_payload), stderr="")
+
+            with patch.object(self.mod, "fetch_single_public_post", side_effect=err_401), patch.object(
+                self.mod.shutil, "which", side_effect=lambda name: "/usr/local/bin/twitter" if name == "twitter" else None
+            ), patch.object(self.mod.subprocess, "run", side_effect=fake_run):
+                bundle = self.mod.fetch_public_thread(
+                    "https://x.com/locked_author/status/501",
+                    same_author_only=True,
+                    allow_local_session=True,
+                    cookie_env_path=env_file,
+                )
+
+            self.assertEqual(captured_env.get("TWITTER_AUTH_TOKEN"), secret_auth)
+            self.assertEqual(captured_env.get("TWITTER_CT0"), secret_ct0)
+            self.assertNotIn("UNRELATED_KEY", captured_env)
+            self.assertEqual(bundle["accessTier"], "protected_local_only")
+            self.assertFalse(bundle["publishable"])
+            self.assertEqual(bundle["providers"], ["twitter_cli_local_session"])
+            self.assertEqual([p["id"] for p in bundle["posts"]], ["501"])
+            self.assertEqual(bundle["posts"][0]["quote"]["id"], "499")
+            dumped = json.dumps(bundle)
+            self.assertNotIn(secret_auth, dumped)
+            self.assertNotIn(secret_ct0, dumped)
+
+        # HTTP 403/404/429/451은 --allow-local-session을 켜도 폴백하지 않고 차단한다.
+        for status_code in (403, 404, 429, 451):
+            with self.subTest(http_status=status_code):
+                err = self.mod.BlockedXError(
+                    f"HTTP {status_code} blocked",
+                    status_id="888",
+                    http_status=status_code,
+                    code=f"http-{status_code}",
+                )
+                with patch.object(self.mod, "fetch_single_public_post", side_effect=err), patch.object(
+                    self.mod, "fetch_via_local_session"
+                ) as mock_local:
+                    with self.assertRaises(self.mod.BlockedXError) as ctx:
+                        self.mod.fetch_public_thread(
+                            "https://x.com/someone/status/888",
+                            allow_local_session=True,
+                        )
+                    self.assertEqual(ctx.exception.http_status, status_code)
+                    mock_local.assert_not_called()
+
+    def test_local_session_redacts_secrets_on_failure_and_handles_timeout(self):
+        secret_auth = "secret_auth_leak_test_abc123"
+        with tempfile.TemporaryDirectory() as tmpdir:
+            env_file = Path(tmpdir) / "cookie.env"
+            env_file.write_text(f"TWITTER_AUTH_TOKEN={secret_auth}\n", encoding="utf-8")
+
+            failed_proc = subprocess.CompletedProcess(
+                ["twitter"], 1, stdout="", stderr=f"Auth failed with token {secret_auth}"
+            )
+            with patch.object(
+                self.mod.shutil, "which", side_effect=lambda name: "/usr/local/bin/twitter" if name == "twitter" else None
+            ), patch.object(self.mod.subprocess, "run", return_value=failed_proc):
+                with self.assertRaises(self.mod.BlockedXError) as ctx:
+                    self.mod.fetch_via_local_session("501", cookie_env_path=env_file)
+                self.assertEqual(ctx.exception.code, "local-session-failed")
+                self.assertNotIn(secret_auth, ctx.exception.reason)
+                self.assertIn("[REDACTED]", ctx.exception.reason)
+
+            with patch.object(
+                self.mod.shutil, "which", side_effect=lambda name: "/usr/local/bin/twitter" if name == "twitter" else None
+            ), patch.object(
+                self.mod.subprocess, "run", side_effect=subprocess.TimeoutExpired(cmd=["twitter"], timeout=30)
+            ):
+                with self.assertRaises(self.mod.BlockedXError) as ctx:
+                    self.mod.fetch_via_local_session("501", cookie_env_path=env_file)
+                self.assertEqual(ctx.exception.code, "local-session-timeout")
 
 
 class XEvidenceTests(unittest.TestCase):
@@ -140,6 +279,7 @@ class XEvidenceTests(unittest.TestCase):
             self.assertEqual(res.returncode, 0, msg=res.stderr)
 
             ev = json.loads((out_dir / "evidence_thread.json").read_text(encoding="utf-8"))
+            self.assertEqual(ev["access"], {"accessTier": "public", "publishable": True})
             self.assertEqual(ev["rootStatusId"], "1900000000000000001")
             self.assertEqual([p["statusId"] for p in ev["posts"]], ["1900000000000000001", "1900000000000000002"])
             self.assertEqual([p["index"] for p in ev["posts"]], [1, 2])
@@ -206,6 +346,65 @@ class XEvidenceTests(unittest.TestCase):
             self.mod._infer_media_extension("https://pbs.twimg.com/media/img?format=webp"),
             ".webp",
         )
+
+    def test_propagates_protected_local_only_access_tier_across_single_and_merged_inputs(self):
+        public_bundle = {
+            "accessTier": "public",
+            "publishable": True,
+            "providers": ["fxtwitter"],
+            "posts": [
+                {
+                    "id": "600",
+                    "text": "Public starter post",
+                    "created_at": "2026-12-30T08:00:00Z",
+                    "author": {"name": "Public User", "screen_name": "pub_user"},
+                }
+            ],
+        }
+        protected_bundle = {
+            "source": "local_session_x_fetch",
+            "accessTier": "protected_local_only",
+            "publishable": False,
+            "providers": ["twitter_cli_local_session"],
+            "posts": [
+                {
+                    "id": "601",
+                    "text": "Protected reply with chart",
+                    "created_at": "2026-12-30T09:00:00Z",
+                    "replying_to_status": "600",
+                    "author": {"name": "Locked User", "screen_name": "locked_user"},
+                    "media": {"photos": [{"url": "https://pbs.twimg.com/media/local_only.png"}]},
+                    "quote": {
+                        "id": "599",
+                        "text": "Quoted chart",
+                        "author": {"name": "Chart Desk", "screen_name": "chart_desk"},
+                        "media": {"photos": [{"url": "https://pbs.twimg.com/media/quoted_local.png"}]},
+                    },
+                }
+            ],
+        }
+
+        ev_single = self.mod.build_thread_evidence(protected_bundle)
+        self.assertEqual(ev_single["access"], {"accessTier": "protected_local_only", "publishable": False})
+        self.assertEqual(ev_single["coverage"]["mediaCount"], 2)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            pub_path = tmp / "public.json"
+            prot_path = tmp / "protected.json"
+            out_dir = tmp / "merged"
+            pub_path.write_text(json.dumps(public_bundle), encoding="utf-8")
+            prot_path.write_text(json.dumps(protected_bundle), encoding="utf-8")
+
+            res = run_cli("x_evidence", str(pub_path), str(prot_path), "--out-dir", str(out_dir))
+            self.assertEqual(res.returncode, 0, msg=res.stderr)
+            summary = json.loads(res.stdout)
+            self.assertEqual(summary["accessTier"], "protected_local_only")
+            self.assertFalse(summary["publishable"])
+
+            merged = json.loads((out_dir / "evidence_thread.json").read_text(encoding="utf-8"))
+            self.assertEqual(merged["access"], {"accessTier": "protected_local_only", "publishable": False})
+            self.assertEqual([p["statusId"] for p in merged["posts"]], ["600", "601"])
 
 
 class XVerifyMarkdownTests(unittest.TestCase):
