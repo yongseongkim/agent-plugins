@@ -38,12 +38,14 @@ class DesignWithPenpotTests(unittest.TestCase):
         self.assertTrue((PLUGIN_DIR / "README.md").is_file())
         self.assertTrue((SKILL_DIR / "SKILL.md").is_file())
         self.assertTrue((SKILL_DIR / "references/responsive-shells.md").is_file())
+        self.assertTrue((SKILL_DIR / "references/visual-craft.md").is_file())
         self.assertTrue(GUARD_SCRIPT.is_file())
 
         for md_path in (
             PLUGIN_DIR / "README.md",
             SKILL_DIR / "SKILL.md",
             SKILL_DIR / "references/responsive-shells.md",
+            SKILL_DIR / "references/visual-craft.md",
         ):
             res = subprocess.run(
                 [sys.executable, str(VERIFY_ASCII), "--strict", str(md_path)],
@@ -277,6 +279,204 @@ class DesignWithPenpotTests(unittest.TestCase):
         self.assertTrue(data["fixedReport"]["ok"])
         self.assertEqual(data["fixedReport"]["textClipped"], [])
         self.assertEqual(data["fixedReport"]["siblingTextOverlaps"], [])
+
+    def test_audit_visual_craft_flags_ai_slop_and_accepts_refined_board(self):
+        data = run_node_json(
+            """
+            function mkBoard(props) {
+              const node = {
+                id: props.id,
+                name: props.name,
+                type: "board",
+                parentX: props.px || 0,
+                parentY: props.py || 0,
+                width: props.w,
+                height: props.h,
+                borderRadius: props.r || 0,
+                flex: props.flex || null,
+                grid: props.grid || null,
+                clipContent: props.clipContent !== undefined ? props.clipContent : true,
+                children: [],
+              };
+              for (const ch of props.children || []) {
+                ch.parent = node;
+                node.children.push(ch);
+              }
+              return node;
+            }
+            function mkText(props) {
+              return {
+                id: props.id,
+                name: props.name || props.chars,
+                type: "text",
+                characters: props.chars,
+                parentX: props.px,
+                parentY: props.py,
+                width: props.w,
+                height: props.h || 16,
+                visible: props.visible !== undefined ? props.visible : true,
+                hidden: Boolean(props.hidden),
+              };
+            }
+
+            const sloppy = mkBoard({
+              id: "dash-slop",
+              name: "Vibecoded FinTrack",
+              w: 1200,
+              h: 800,
+              children: [
+                mkBoard({
+                  id: "sidebar-slop",
+                  name: "Sidebar",
+                  px: 0,
+                  py: 0,
+                  w: 240,
+                  h: 800,
+                  r: 16,
+                  children: [
+                    mkText({ id: "h1", chars: "TRANSACTIONS", px: 20, py: 180, w: 110 }),
+                    mkText({ id: "h2", chars: "ACCOUNTS", px: 25, py: 420, w: 90 }),
+                    mkText({ id: "h3", chars: "SAVINGS GOALS", px: 20, py: 610, w: 120 }),
+                    mkBoard({ id: "nav-1", name: "Overview", px: 16, py: 64, w: 208, h: 36, r: 8 }),
+                    mkBoard({ id: "nav-2", name: "Analytics", px: 16, py: 119, w: 208, h: 36, r: 8 }),
+                    mkBoard({ id: "nav-3", name: "Recurring", px: 16, py: 208, w: 208, h: 36, r: 8 }),
+                  ],
+                }),
+                mkBoard({
+                  id: "main-slop",
+                  name: "Main",
+                  px: 240,
+                  py: 0,
+                  w: 960,
+                  h: 800,
+                  children: [
+                    mkText({
+                      id: "sub-em",
+                      chars: "April 2026 — income, expenses, savings and goals",
+                      px: 48,
+                      py: 96,
+                      w: 380,
+                    }),
+                    mkBoard({
+                      id: "kanban-tray",
+                      name: "Bills Column",
+                      px: 48,
+                      py: 360,
+                      w: 260,
+                      h: 240,
+                      r: 12,
+                      children: [
+                        mkBoard({
+                          id: "bill-card",
+                          name: "Electric Bill Card",
+                          px: 8,
+                          py: 40,
+                          w: 244,
+                          h: 184,
+                          r: 16,
+                          children: [
+                            mkText({ id: "txn-id", chars: "TXN-041", px: 16, py: 16, w: 68 }),
+                          ],
+                        }),
+                      ],
+                    }),
+                  ],
+                }),
+              ],
+            });
+
+            const refined = mkBoard({
+              id: "dash-clean",
+              name: "Refined fintrack",
+              w: 1200,
+              h: 800,
+              children: [
+                mkBoard({
+                  id: "sidebar-clean",
+                  name: "Sidebar",
+                  px: 0,
+                  py: 0,
+                  w: 240,
+                  h: 800,
+                  r: 16,
+                  children: [
+                    mkText({ id: "ch1", chars: "Transactions", px: 20, py: 180, w: 110 }),
+                    mkText({ id: "sub1", chars: "Income", px: 44, py: 216, w: 80 }),
+                    mkText({ id: "ch2", chars: "Accounts", px: 20, py: 420, w: 90 }),
+                    mkBoard({ id: "cnav-1", name: "Dashboard", px: 12, py: 64, w: 216, h: 36, r: 8 }),
+                    mkBoard({ id: "cnav-2", name: "Analytics", px: 12, py: 108, w: 216, h: 36, r: 8 }),
+                    mkBoard({ id: "cnav-3", name: "Recurring", px: 12, py: 152, w: 216, h: 36, r: 8 }),
+                  ],
+                }),
+                mkBoard({
+                  id: "main-clean",
+                  name: "Main",
+                  px: 240,
+                  py: 0,
+                  w: 960,
+                  h: 800,
+                  children: [
+                    mkText({
+                      id: "sub-clean",
+                      chars: "April 2026 income, expenses, savings and goals",
+                      px: 48,
+                      py: 96,
+                      w: 360,
+                    }),
+                    mkBoard({
+                      id: "kanban-clean",
+                      name: "Bills Column",
+                      px: 48,
+                      py: 360,
+                      w: 260,
+                      h: 240,
+                      r: 16,
+                      children: [
+                        mkBoard({
+                          id: "rent-card",
+                          name: "Rent Card",
+                          px: 8,
+                          py: 40,
+                          w: 244,
+                          h: 192,
+                          r: 8,
+                          children: [
+                            mkText({ id: "eyebrow", chars: "HOUSING", px: 16, py: 16, w: 64 }),
+                            mkBoard({ id: "paid-pill", name: "Paid Badge", px: 184, py: 12, w: 44, h: 22, r: 999 }),
+                            mkText({ id: "rent-title", chars: "Rent of October", px: 16, py: 48, w: 140 }),
+                          ],
+                        }),
+                      ],
+                    }),
+                  ],
+                }),
+              ],
+            });
+
+            return {
+              sloppyReport: guard.auditVisualCraft(sloppy),
+              refinedReport: guard.auditVisualCraft(refined),
+            };
+            """
+        )
+        sloppy = data["sloppyReport"]
+        self.assertFalse(sloppy["ok"])
+        self.assertEqual(len(sloppy["nestedRadiusPinch"]), 1)
+        self.assertEqual(sloppy["nestedRadiusPinch"][0]["childName"], "Electric Bill Card")
+        self.assertEqual(sloppy["nestedRadiusPinch"][0]["recommendedMaxRadius"], 4)
+        self.assertGreaterEqual(len(sloppy["nearMissKeylines"]), 1)
+        self.assertGreaterEqual(len(sloppy["irregularStackGaps"]), 1)
+        smell_kinds = {item["kind"] for item in sloppy["aiCopySmells"]}
+        self.assertIn("synthetic-id", smell_kinds)
+        self.assertIn("em-dash-boilerplate", smell_kinds)
+        self.assertIn("overused-all-caps-headers", smell_kinds)
+
+        refined = data["refinedReport"]
+        self.assertTrue(refined["ok"], msg=json.dumps(refined, ensure_ascii=False, indent=2))
+        self.assertEqual(refined["nestedRadiusPinch"], [])
+        self.assertEqual(refined["nearMissKeylines"], [])
+        self.assertEqual(refined["irregularStackGaps"], [])
+        self.assertEqual(refined["aiCopySmells"], [])
 
 
 if __name__ == "__main__":

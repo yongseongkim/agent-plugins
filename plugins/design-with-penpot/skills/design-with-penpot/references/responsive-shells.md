@@ -53,8 +53,9 @@
 | `auditComponentPaths(components)` | `penpot.library.local.components` 배열 | 인접 중복 경로(`Category / Category`)나 미분리 슬래시가 남은 컴포넌트 목록을 반환한다(정상이면 `[]`) |
 | `resetSectionAndComponents(penpot, page, options = {})` | `sectionPrefixes`, `componentPaths`, `componentPrefixes` | 일치하는 최상위 보드와 기존 컴포넌트를 삭제하고 `{ removedBoards, removedComponents }` 개수를 반환한다 |
 | `inspectBoardLayout(rootBoard, options = {})` | 검사 대상 루트 보드, `tolerancePx = 2` (단위: `px`) | 숨김 도형을 제외하고 잘린 텍스트와 겹친 형제 텍스트를 찾아 `{ ok, textClipped, siblingTextOverlaps }`를 반환한다 |
+| `auditVisualCraft(rootBoard, options = {})` | 검사 대상 루트 보드, `minKeylineDriftPx = 3`, `maxKeylineDriftPx = 9`, `allCapsHeaderThreshold = 3` | 동심원 모서리 역전, `3~9px` 키라인 흔들림, 비그리드 간격, AI 합성 문구를 찾아 `{ ok, nestedRadiusPinch, nearMissKeylines, irregularStackGaps, aiCopySmells }`를 반환한다 |
 
-아래 예시는 `execute_code` 안에서 기존 섹션을 초기화하고 컴포넌트를 등록한 뒤, 레이아웃 반영 직후 잘림과 경로 중복을 검사하는 순서다.
+아래 예시는 `execute_code` 안에서 기존 섹션을 초기화하고 컴포넌트를 등록한 뒤, 레이아웃 반영 직후 잘림·시각 완성도·경로 중복을 함께 검사하는 순서다.
 
 ```javascript
 // 1. 기존 섹션 보드와 같은 카테고리의 컴포넌트를 먼저 비운다.
@@ -72,13 +73,14 @@ storage.penpotGuard.registerLibraryComponent(
   '3개 레이아웃 공용 장소 카드',
 );
 
-// 3. 비동기 레이아웃 계산이 끝난 뒤 글자 잘림·겹침과 폴더 경로를 검사한다.
+// 3. 비동기 레이아웃 계산이 끝난 뒤 글자 잘림·겹침, 시각 완성도, 폴더 경로를 검사한다.
 await penpot.waitForLayoutUpdate();
 const layoutReport = storage.penpotGuard.inspectBoardLayout(sectionBoard);
+const craftReport = storage.penpotGuard.auditVisualCraft(sectionBoard);
 const pathIssues = storage.penpotGuard.auditComponentPaths(
   penpot.library.local.components,
 );
-return { layoutReport, pathIssues };
+return { layoutReport, craftReport, pathIssues };
 ```
 
-`layoutReport.ok`가 `false`이거나 `pathIssues`가 비어 있지 않으면 `export_shape`를 호출하기 전에 잘린 배지 폭(`resize`)이나 겹친 캡션 좌표·폭을 먼저 고친다.
+`layoutReport.ok`나 `craftReport.ok`가 `false`이거나 `pathIssues`가 비어 있지 않으면 `export_shape`를 호출하기 전에 잘린 배지 폭(`resize`), 겹친 캡션 좌표, 모서리 반경, 키라인 정렬을 먼저 고친다.
