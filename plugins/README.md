@@ -38,7 +38,7 @@ agy plugin install ./plugins/write-dev-docs
 
 ## 영상 분석 스킬만 설치할 때
 
-기존 경로인 `skills/video-analysis`는 [현재 스킬 폴더](video-analysis/skills/video-analysis/)를 가리키는 심볼릭 링크입니다.
+루트의 `skills/video-analysis` 경로는 [현재 스킬 폴더](video-analysis/skills/video-analysis/)를 가리키는 심볼릭 링크입니다.
 저장소 루트에서 Python 3.9 이상으로 `install.py`를 실행해 `video-analysis` 스킬만 설치합니다.
 여러 프로젝트에서 쓸 때는 사용자 계정에 설치합니다.
 
@@ -76,6 +76,6 @@ python3 install.py --project /path/to/project
    함께 배포할 스크립트와 참고 자료는 해당 스킬 폴더에 둡니다.
 3. [Codex 목록](../.agents/plugins/marketplace.json)과 [Claude Code 목록](../.claude-plugin/marketplace.json)에 플러그인을 등록합니다.
 4. `agy plugin validate --strict ./plugins/<플러그인 이름>`과 `claude plugin validate .claude-plugin/marketplace.json`으로 구성을 확인합니다.
-5. `python3 -m unittest discover -s tests -v`로 플러그인 목록, 훅, 스킬 설치, 아이콘·다이어그램·영상·PDF·X 분석 테스트를 실행합니다.
+5. `python3 -m unittest discover -s tests -v`로 플러그인 목록, 훅, 스킬 설치, 아이콘·다이어그램·Penpot·영상·PDF·X 분석 테스트를 실행합니다.
    FFmpeg가 있으면 추출한 프레임의 재생 시각도 검사합니다.
    스킬의 YAML 메타데이터까지 검사하려면 PyYAML이 있는 환경에서 실행하거나 `uv run --with PyYAML python -m unittest discover -s tests -v`를 씁니다.

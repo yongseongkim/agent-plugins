@@ -93,7 +93,7 @@
 ### 위임 · 거버넌스 (3개)
 
 - [x] [`principle-guard-the-context-window`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-guard-the-context-window/SKILL.md) → [harness-discipline](skills/harness-discipline/SKILL.md): 대량 작업·원시 출력은 서브에이전트로 보내고 메인 스레드에는 요약만 유지
-- [ ] [`principle-never-block-on-the-human`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-never-block-on-the-human/SKILL.md): 일단 진행해 결과를 제시하고 사후 교정하게 두며, 확인 요청은 비가역 작업에만 한정
+- [ ] [`principle-never-block-on-the-human`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-never-block-on-the-human/SKILL.md): 일단 작업해 결과를 제시하고 사후 교정하게 두며, 확인 요청은 비가역 작업에만 한정
 - [x] [`principle-encode-lessons-in-structure`](https://github.com/cursor/plugins/blob/main/pstack/skills/principle-encode-lessons-in-structure/SKILL.md) → [harness-discipline](skills/harness-discipline/SKILL.md): 반복되는 규칙을 글로 늘리지 말고 린트·메타데이터 플래그·런타임 검사·스크립트로 고정
 
 ## 플레이북 22개
@@ -122,7 +122,7 @@
 - [ ] [`babysit.md`](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/playbooks/babysit.md): PR이나 PR 스택의 충돌·리뷰 스레드·CI를 정리해 머지 가능 상태로 유지
 - [ ] [`shipping.md`](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/playbooks/shipping.md): 통과된 PR 스택을 독립 재검증한 뒤 기본 브랜치에 가장 가까운 PR부터 차례로 머지
 - [ ] [`autonomous-run.md`](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/playbooks/autonomous-run.md): 긴 작업을 중간에 멈추지 않고 완료까지 실행
-- [ ] [`autopilot-full.md`](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/playbooks/autopilot-full.md): 독립 PR마다 담당자를 붙여 머지까지 진행하고, 패치 변경마다 병렬 에이전트(swarm)로 재검증
+- [ ] [`autopilot-full.md`](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/playbooks/autopilot-full.md): 독립 PR마다 담당자를 붙여 머지까지 마무리하고, 패치 변경마다 병렬 에이전트(swarm)로 재검증
 - [ ] [`autopilot-stack.md`](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/playbooks/autopilot-stack.md): 머지 전 단계까지 사람이 리뷰·머지할 수 있는 PR 스택 생성 및 검증
 - [ ] [`multi-phase-plan.md`](https://github.com/cursor/plugins/blob/main/pstack/skills/poteto-mode/playbooks/multi-phase-plan.md): 여러 단계나 스택 PR에 걸친 큰 작업 계획·실행
 

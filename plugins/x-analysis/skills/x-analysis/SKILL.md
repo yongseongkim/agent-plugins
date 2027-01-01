@@ -22,7 +22,7 @@ description: >-
 - `x_evidence.py`는 인증·쿠키 키(`cookies`, `auth_token`, `ct0`, `authorization`, `bearer_token`, `oauth_token`)가 들어 있는 입력을 즉시 거부한다.
   `fetch_public_x.py`는 시크릿 환경변수를 자식 프로세스에만 전달하고 오류 메시지에서 마스킹하며, 정규화 JSON에 쿠키·토큰 값을 기록하지 않는다.
 
-## 1. 공개 스레드 수집과 정규화 (`evidence_thread.json`)
+## 1. 공개 스레드 수집과 정규화
 
 `$SKILL`은 이 스킬의 절대 경로, `$RUN`은 작업 디렉터리다.
 세부 수집 옵션과 한계는 [수집 가이드](references/collection.md)를 참고한다.
