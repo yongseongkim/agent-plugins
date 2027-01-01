@@ -275,6 +275,7 @@
   function computeContrastRatio(fgInput, bgInput) {
     const fg = parseHexColor(fgInput);
     const bg = parseHexColor(bgInput);
+    // 8자리 HEX 반올림 오차(254/255 ≈ 0.996)는 허용하되 반투명 배경은 대비 계산에서 제외한다.
     if (!fg || !bg || bg.a < 0.99) return null;
     const effectiveFg = fg.a < 0.999 ? compositeOver(fg, bg) : fg;
     const l1 = relativeLuminance(effectiveFg);
@@ -297,6 +298,7 @@
       const effectiveAlpha = Math.min(1, Math.max(0, fillOpacity * shapeOpacity));
       if (effectiveAlpha <= 0) continue;
       if (fill.fillColorGradient || fill.fillImage) {
+        // 그라디언트·이미지 배경은 텍스트 위치별 실제 색을 정적으로 계산할 수 없어 오탐을 막기 위해 건너뛴다.
         return { kind: 'complex' };
       }
       const parsed = parseHexColor(fill.fillColor);
@@ -592,6 +594,7 @@
                 Number.isFinite(fontSize) &&
                 (fontSize >= 24 || (fontSize >= 18.66 && weight >= 700));
               const requiredRatio = isLargeText ? minLargeTextContrast : minNormalTextContrast;
+              // 부동소수점 반올림 오차로 경계값이 오탐되지 않도록 0.01 여유를 둔다.
               if (ratio !== null && ratio < requiredRatio - 0.01) {
                 lowTextContrast.push({
                   id: child.id ?? null,
