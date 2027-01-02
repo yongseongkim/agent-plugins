@@ -776,6 +776,221 @@ class DesignWithPenpotTests(unittest.TestCase):
         self.assertEqual(desktop_ok["tinyText"], [])
         self.assertEqual(desktop_ok["aiCopySmells"], [])
         self.assertEqual(desktop_ok["smallTouchTargets"], [])
+        self.assertEqual(desktop_ok["excessiveCardNesting"], [])
+        self.assertEqual(desktop_ok["grayTextOnTintedBg"], [])
+
+    def test_audit_visual_craft_catches_excessive_card_nesting_and_gray_on_tint(self):
+        data = run_node_json(
+            """
+            const sloppyNestedAndTinted = {
+              id: "root-bad",
+              name: "Sloppy Cards & Tints",
+              type: "board",
+              width: 1200,
+              height: 800,
+              fills: [{ fillColor: "#ffffff", fillOpacity: 1 }],
+              children: [
+                {
+                  id: "tray-1",
+                  name: "Outer Tray",
+                  type: "board",
+                  parentX: 32,
+                  parentY: 32,
+                  width: 360,
+                  height: 400,
+                  borderRadius: 20,
+                  fills: [{ fillColor: "#f8f9fa", fillOpacity: 1 }],
+                  children: [
+                    {
+                      id: "card-2",
+                      name: "Middle Card",
+                      type: "board",
+                      parentX: 12,
+                      parentY: 12,
+                      width: 336,
+                      height: 360,
+                      borderRadius: 12,
+                      fills: [{ fillColor: "#ffffff", fillOpacity: 1 }],
+                      strokes: [{ strokeColor: "#e2e4e7", strokeWidth: 1, strokeOpacity: 1 }],
+                      children: [
+                        {
+                          id: "subcard-3",
+                          name: "Inner Subcard",
+                          type: "board",
+                          parentX: 12,
+                          parentY: 12,
+                          width: 312,
+                          height: 160,
+                          borderRadius: 6,
+                          fills: [{ fillColor: "#f1f2f4", fillOpacity: 1 }],
+                          strokes: [{ strokeColor: "#d2d6dc", strokeWidth: 1, strokeOpacity: 1 }],
+                          children: [
+                            {
+                              id: "subcard-text",
+                              type: "text",
+                              characters: "3중 중첩 카드 본문",
+                              parentX: 12,
+                              parentY: 12,
+                              width: 160,
+                              height: 18,
+                              fontSize: 14,
+                              fills: [{ fillColor: "#141414", fillOpacity: 1 }],
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                  ],
+                },
+                {
+                  id: "tinted-banner",
+                  name: "Info Banner",
+                  type: "board",
+                  parentX: 432,
+                  parentY: 32,
+                  width: 360,
+                  height: 96,
+                  borderRadius: 12,
+                  fills: [{ fillColor: "#dbeafe", fillOpacity: 1 }],
+                  children: [
+                    {
+                      id: "gray-on-blue",
+                      type: "text",
+                      characters: "WCAG는 넘지만 파란 배경 위 회색 글자",
+                      parentX: 16,
+                      parentY: 16,
+                      width: 280,
+                      height: 20,
+                      fontSize: 14,
+                      fills: [{ fillColor: "#52565c", fillOpacity: 1 }],
+                    },
+                    {
+                      id: "tinted-ink-ok",
+                      type: "text",
+                      characters: "같은 계열 진한 네이비 잉크",
+                      parentX: 16,
+                      parentY: 48,
+                      width: 240,
+                      height: 20,
+                      fontSize: 14,
+                      fills: [{ fillColor: "#1e4d7b", fillOpacity: 1 }],
+                    },
+                  ],
+                },
+              ],
+            };
+
+            const cleanDepthAndTints = {
+              id: "root-good",
+              name: "Clean Tray & Tints",
+              type: "board",
+              width: 1200,
+              height: 800,
+              fills: [{ fillColor: "#f8f6f0", fillOpacity: 1 }],
+              children: [
+                {
+                  id: "sidebar-region",
+                  name: "Sidebar",
+                  type: "board",
+                  parentX: 0,
+                  parentY: 0,
+                  width: 320,
+                  height: 800,
+                  fills: [{ fillColor: "#fdfcf9", fillOpacity: 1 }],
+                  children: [
+                    {
+                      id: "tray-ok",
+                      name: "Place List Tray",
+                      type: "board",
+                      parentX: 16,
+                      parentY: 24,
+                      width: 288,
+                      height: 260,
+                      borderRadius: 16,
+                      fills: [{ fillColor: "#eceae1", fillOpacity: 1 }],
+                      children: [
+                        {
+                          id: "card-ok",
+                          name: "Place Card",
+                          type: "board",
+                          parentX: 8,
+                          parentY: 8,
+                          width: 272,
+                          height: 120,
+                          borderRadius: 8,
+                          fills: [{ fillColor: "#fdfcf9", fillOpacity: 1 }],
+                          children: [
+                            {
+                              id: "warm-muted-text",
+                              type: "text",
+                              characters: "웜 페이퍼 위 보조 잉크는 정상",
+                              parentX: 12,
+                              parentY: 12,
+                              width: 220,
+                              height: 18,
+                              fontSize: 13,
+                              fills: [{ fillColor: "#6e6860", fillOpacity: 1 }],
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                  ],
+                },
+                {
+                  id: "amber-callout",
+                  name: "Amber Callout",
+                  type: "board",
+                  parentX: 360,
+                  parentY: 24,
+                  width: 360,
+                  height: 80,
+                  borderRadius: 8,
+                  fills: [{ fillColor: "#fff4e5", fillOpacity: 1 }],
+                  children: [
+                    {
+                      id: "amber-ink-text",
+                      type: "text",
+                      characters: "앰버 틴트 위 앰버 진한 잉크",
+                      parentX: 16,
+                      parentY: 20,
+                      width: 240,
+                      height: 18,
+                      fontSize: 14,
+                      fills: [{ fillColor: "#9a4e00", fillOpacity: 1 }],
+                    },
+                  ],
+                },
+              ],
+            };
+
+            return {
+              bad: guard.auditVisualCraft(sloppyNestedAndTinted),
+              good: guard.auditVisualCraft(cleanDepthAndTints),
+              badDisabled: guard.auditVisualCraft(sloppyNestedAndTinted, { maxCardNestingDepth: 0 }),
+            };
+            """
+        )
+        bad = data["bad"]
+        self.assertFalse(bad["ok"])
+        self.assertEqual(len(bad["excessiveCardNesting"]), 1)
+        self.assertEqual(bad["excessiveCardNesting"][0]["id"], "subcard-3")
+        self.assertEqual(bad["excessiveCardNesting"][0]["depth"], 3)
+        self.assertEqual(
+            bad["excessiveCardNesting"][0]["ancestorChain"],
+            ["Outer Tray", "Middle Card", "Inner Subcard"],
+        )
+        # #52565c on #dbeafe passes WCAG 4.5:1 (~5.98:1), yet grayTextOnTintedBg catches it cleanly.
+        self.assertEqual(bad["lowTextContrast"], [])
+        self.assertEqual(len(bad["grayTextOnTintedBg"]), 1)
+        self.assertEqual(bad["grayTextOnTintedBg"][0]["id"], "gray-on-blue")
+
+        self.assertEqual(data["badDisabled"]["excessiveCardNesting"], [])
+
+        good = data["good"]
+        self.assertTrue(good["ok"], msg=json.dumps(good, ensure_ascii=False, indent=2))
+        self.assertEqual(good["excessiveCardNesting"], [])
+        self.assertEqual(good["grayTextOnTintedBg"], [])
 
 
 if __name__ == "__main__":
