@@ -382,6 +382,65 @@
     return minSide > 0 && radius >= minSide / 2 - 1;
   }
 
+  function rgbToHsl(color) {
+    const r = Math.min(1, Math.max(0, color.r / 255));
+    const g = Math.min(1, Math.max(0, color.g / 255));
+    const b = Math.min(1, Math.max(0, color.b / 255));
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const l = (max + min) / 2;
+    const d = max - min;
+    const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+    return { s, l };
+  }
+
+  function colorChroma(color) {
+    return Math.max(color.r, color.g, color.b) - Math.min(color.r, color.g, color.b);
+  }
+
+  function colorDistance(a, b) {
+    return Math.max(Math.abs(a.r - b.r), Math.abs(a.g - b.g), Math.abs(a.b - b.b));
+  }
+
+  function hasVisibleStroke(shape) {
+    const strokes = Array.isArray(shape?.strokes) ? shape.strokes : [];
+    return strokes.some(
+      (st) =>
+        st &&
+        st.visible !== false &&
+        (st.strokeOpacity === undefined || st.strokeOpacity > 0) &&
+        (st.strokeWidth === undefined || st.strokeWidth > 0),
+    );
+  }
+
+  function hasVisibleShadow(shape) {
+    const shadows = Array.isArray(shape?.shadows) ? shape.shadows : [];
+    return shadows.some((sh) => sh && sh.hidden !== true && sh.visible !== false);
+  }
+
+  function isFramedCardContainer(shape, rootBoard, inheritedBg, shapeFill) {
+    if (!shape || shape.type !== 'board' || shape.id === rootBoard?.id) return false;
+    const w = Number(shape.width) || 0;
+    const h = Number(shape.height) || 0;
+    if (w < 80 || h < 48) return false;
+    const rootW = Number(rootBoard?.width) || 0;
+    const rootH = Number(rootBoard?.height) || 0;
+    // 전체 캔버스·사이드바·히어로 밴드 같은 큰 레이아웃 구역은 카드 중첩 깊이에서 제외한다.
+    if (rootH > 0 && h >= rootH * 0.85) return false;
+    if (rootW > 0 && rootH > 0 && w >= rootW * 0.8 && h >= rootH * 0.5) return false;
+    const radius = getEffectiveRadius(shape);
+    if (isPillOrCircle(shape, radius)) return false;
+    const shapeName = String(shape.name ?? '').trim();
+    if (INTERACTIVE_CONTROL_NAME_RE.test(shapeName)) return false;
+    if (hasVisibleStroke(shape) || hasVisibleShadow(shape)) return true;
+    if (shapeFill.kind === 'solid' && shapeFill.color.a >= 0.05) {
+      if (inheritedBg.kind !== 'solid') return true;
+      // #FFFFFF 위 #F8F9FA(차이 7)나 #F8F6F0 위 #FDFCF9(차이 9) 같은 옅은 트레이 표면도 단계로 센다.
+      return colorDistance(shapeFill.color, inheritedBg.color) >= 5;
+    }
+    return false;
+  }
+
   function horizontalOverlapRatio(a, b) {
     const ax = Number(a.parentX) || 0;
     const bx = Number(b.parentX) || 0;
@@ -415,6 +474,15 @@
     const minTouchTargetPx = Number.isFinite(options.minTouchTargetPx)
       ? options.minTouchTargetPx
       : 44;
+    const maxCardNestingDepth = Number.isFinite(options.maxCardNestingDepth)
+      ? options.maxCardNestingDepth
+      : 2;
+    const minTintedBgChroma = Number.isFinite(options.minTintedBgChroma)
+      ? options.minTintedBgChroma
+      : 18;
+    const minTintedBgSaturation = Number.isFinite(options.minTintedBgSaturation)
+      ? options.minTintedBgSaturation
+      : 0.25;
 
     const nestedRadiusPinch = [];
     const nearMissKeylines = [];
@@ -423,10 +491,31 @@
     const lowTextContrast = [];
     const tinyText = [];
     const smallTouchTargets = [];
+    const excessiveCardNesting = [];
+    const grayTextOnTintedBg = [];
 
-    function walk(container, inheritedBg) {
+    function walk(container, inheritedBg, cardDepth, cardAncestors) {
       if (!isVisibleShape(container)) return;
-      const currentBg = mergeBackground(inheritedBg, extractSolidFill(container));
+      const containerFill = extractSolidFill(container);
+      const currentBg = mergeBackground(inheritedBg, containerFill);
+      let nextCardDepth = cardDepth;
+      let nextCardAncestors = cardAncestors;
+      if (
+        maxCardNestingDepth > 0 &&
+        isFramedCardContainer(container, rootBoard, inheritedBg, containerFill)
+      ) {
+        nextCardDepth = cardDepth + 1;
+        nextCardAncestors = [...cardAncestors, String(container.name ?? container.id ?? 'Card')];
+        if (nextCardDepth > maxCardNestingDepth) {
+          excessiveCardNesting.push({
+            id: container.id ?? null,
+            name: String(container.name ?? ''),
+            depth: nextCardDepth,
+            maxCardNestingDepth,
+            ancestorChain: nextCardAncestors,
+          });
+        }
+      }
       const children = (container.children || []).filter(isVisibleShape);
       const hasAutoLayout = Boolean(container.flex || container.grid);
 
@@ -607,6 +696,25 @@
                   fontSize: Number.isFinite(fontSize) ? fontSize : null,
                 });
               }
+
+              // WCAG 명도 대비를 통과해도 유색 배경 위 채도 낮은 회색 글자는 탁해지므로 별도로 검출한다.
+              const bgHsl = rgbToHsl(textBg.color);
+              const fgHsl = rgbToHsl(effectiveFg);
+              if (
+                colorChroma(textBg.color) >= minTintedBgChroma &&
+                bgHsl.s >= minTintedBgSaturation &&
+                fgHsl.s <= 0.18 &&
+                fgHsl.l >= 0.25 &&
+                fgHsl.l <= 0.78
+              ) {
+                grayTextOnTintedBg.push({
+                  id: child.id ?? null,
+                  text: raw.slice(0, 48),
+                  parentName: container.name ?? '',
+                  foreground: rgbToHex(effectiveFg),
+                  background: rgbToHex(textBg.color),
+                });
+              }
             }
           }
         } else if (
@@ -635,7 +743,7 @@
         }
 
         if (child.children && child.children.length > 0) {
-          walk(child, currentBg);
+          walk(child, currentBg, nextCardDepth, nextCardAncestors);
         }
       }
       if (allCapsTexts.length >= allCapsHeaderThreshold) {
@@ -649,7 +757,7 @@
     }
 
     if (rootBoard) {
-      walk(rootBoard, { kind: 'unknown' });
+      walk(rootBoard, { kind: 'unknown' }, 0, []);
     }
 
     return {
@@ -660,7 +768,9 @@
         aiCopySmells.length === 0 &&
         lowTextContrast.length === 0 &&
         tinyText.length === 0 &&
-        smallTouchTargets.length === 0,
+        smallTouchTargets.length === 0 &&
+        excessiveCardNesting.length === 0 &&
+        grayTextOnTintedBg.length === 0,
       nestedRadiusPinch,
       nearMissKeylines,
       irregularStackGaps,
@@ -668,6 +778,8 @@
       lowTextContrast,
       tinyText,
       smallTouchTargets,
+      excessiveCardNesting,
+      grayTextOnTintedBg,
     };
   }
 
